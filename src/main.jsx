@@ -1,10 +1,13 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, Check, Circle, Columns2, ImagePlus, Maximize,
-  Minus, Moon, Move, Plus, RectangleHorizontal, RotateCcw, Sparkles, Square, Sun, X,
+  Minus, Moon, Move, PanelRight, Plus, RectangleHorizontal, RotateCcw, Save, Square, Sun, X,
 } from 'lucide-react';
 import { createMockupPng } from './mockup-export.js';
+import { readDesignDraft, writeDesignDraft } from './design-draft.js';
+import { getLightboxPrice } from './pricing.js';
+import { presetDimensions, presetWidths, readCustomDimensions, validDimension } from './dimensions.js';
 import './styles.css';
 
 const shapes = [
@@ -37,10 +40,6 @@ function Choice({ selected, children, className = '', ...props }) {
   return <button type="button" className={'choice ' + className} aria-pressed={selected} {...props}>{children}</button>;
 }
 
-function BrandMark() {
-  return <span className="brand-mark"><Sparkles size={21} strokeWidth={1.7} /></span>;
-}
-
 function SignArtwork({ design }) {
   if (design.artwork) {
     return <img className={'uploaded-art ' + design.artworkFit} src={design.artwork} alt="Uploaded sign artwork" />;
@@ -60,9 +59,27 @@ function clampPlacement(value) {
   return Math.max(8, Math.min(92, value));
 }
 
-function PreviewPane({ design, night, zoom, scene, position, setPosition, label, previewRef }) {
+const cabinetDepth = 3;
+
+function SideProfile({ height, size, zoom }) {
+  return <div className="side-stage" role="img" aria-label={'Side view showing an illustrative ' + cabinetDepth + ' inch cabinet depth'}>
+    <div className="side-assembly" style={{
+      '--cabinet-height': Math.min(74, 50 * size * zoom / 100) + 'cqh',
+      '--depth-ratio': cabinetDepth / height,
+    }}>
+      <span className="side-wall" />
+      <span className="side-cabinet" />
+      <span className="side-wall-label">Wall</span>
+      <span className="side-dimension">{cabinetDepth}{'\u2033'}</span>
+    </div>
+    <span className="side-note">Illustrative cabinet depth</span>
+  </div>;
+}
+
+function PreviewPane({ design, night, zoom, scene, position, setPosition, label, previewRef, side = false, comparisonSize }) {
   const drag = useRef(null);
   const placementHelp = useId();
+  const movable = Boolean(scene && setPosition && !side);
 
   function startDrag(event) {
     if (event.button !== 0 || drag.current) return;
@@ -100,9 +117,9 @@ function PreviewPane({ design, night, zoom, scene, position, setPosition, label,
   const light = temperatures.find(({ kelvin }) => kelvin === design.kelvin);
   const finish = finishes.find(({ id }) => id === design.finish);
   const ratio = design.width / design.height;
-  const size = Math.sqrt(design.width / 24);
-  const width = (scene ? 32 : 51) * size;
-  const height = (scene ? 43 : 68) * size;
+  const size = Math.min(1.4, Math.sqrt(Math.max(design.width, design.height) / 24));
+  const width = comparisonSize ? (scene ? 54 : 69) * design.width / comparisonSize : (scene ? 32 : 51) * size;
+  const height = comparisonSize ? (scene ? 62 : 73) * design.height / comparisonSize : (scene ? 43 : 68) * size;
   return <div ref={previewRef} className={'preview-pane ' + (night ? 'night' : 'day')}
     role={label ? 'group' : undefined} aria-label={label} style={{
       '--face': light.face, '--glow': light.glow, '--power': design.brightness / 100,
@@ -110,16 +127,16 @@ function PreviewPane({ design, night, zoom, scene, position, setPosition, label,
     }}>
     <div className="wall" />
     {label && <div className="pane-label">{label}</div>}
-    {scene && <p className="sr-only" id={placementHelp}>Use the arrow keys to move the lightbox. Hold Shift to move farther.</p>}
-    <div className={'sign-area' + (scene ? ' with-photo' : '')}>
+    {movable && <p className="sr-only" id={placementHelp}>Use the arrow keys to move the lightbox. Hold Shift to move farther.</p>}
+    <div className={'sign-area' + (scene ? ' with-photo' : '') + (side ? ' hidden-front' : '')} inert={side || undefined}>
       <div className="placement-plane" style={scene ? { '--photo-ratio': scene.ratio } : undefined}
-        onPointerMove={scene ? moveSign : undefined} onPointerUp={scene ? endDrag : undefined}
-        onPointerCancel={scene ? endDrag : undefined} onLostPointerCapture={scene ? endDrag : undefined}>
+        onPointerMove={movable ? moveSign : undefined} onPointerUp={movable ? endDrag : undefined}
+        onPointerCancel={movable ? endDrag : undefined} onLostPointerCapture={movable ? endDrag : undefined}>
         {scene && <img className="scene-photo" src={scene.source} alt="" draggable={false} />}
         <div className="sign-fit" style={{
           '--ratio': ratio, '--width': width + 'cqw', '--height': height + 'cqh', '--zoom': zoom / 100,
           '--sign-x': position.x + '%', '--sign-y': position.y + '%',
-        }} {...(scene && {
+        }} {...(movable && {
           tabIndex: 0, role: 'group', 'aria-label': 'Position lightbox', 'aria-describedby': placementHelp,
           onPointerDown: startDrag, onKeyDown: nudgeSign,
         })}>
@@ -129,6 +146,7 @@ function PreviewPane({ design, night, zoom, scene, position, setPosition, label,
         </div>
       </div>
     </div>
+    {side && <SideProfile height={design.height} size={size} zoom={zoom} />}
   </div>;
 }
 
@@ -138,13 +156,13 @@ const previewModes = [
   { id: 'compare', text: 'Compare', icon: Columns2 },
 ];
 
-function Preview({ design, mode, setMode, zoom, setZoom, scene, position, setPosition, onExpand, maximized, previewRef }) {
+function Preview({ design, mode, setMode, zoom, setZoom, scene, position, setPosition, side, setSide, onExpand, maximized, previewRef }) {
   const comparison = mode === 'compare';
   const light = temperatures.find(({ kelvin }) => kelvin === design.kelvin);
   const minZoom = scene ? 20 : 60;
   const maxZoom = scene ? 200 : 140;
   const dimensions = design.shape === 'round' ? design.width + '\u2033 DIA' : formatDesignSize(design);
-  const pane = { design, zoom, scene, position, setPosition };
+  const pane = { design, zoom, scene, position, setPosition, side };
 
   return <section className={'preview ' + mode} aria-label="Live lightbox preview">
     <div className="preview-top">
@@ -163,16 +181,60 @@ function Preview({ design, mode, setMode, zoom, setZoom, scene, position, setPos
         <button type="button" aria-label="Zoom out" disabled={zoom <= minZoom} onClick={() => setZoom(Math.max(minZoom, zoom - 10))}><Minus size={16} /></button>
         <button type="button" className="zoom-value" aria-label="Reset zoom" onClick={() => setZoom(100)}>{zoom}%</button>
         <button type="button" aria-label="Zoom in" disabled={zoom >= maxZoom} onClick={() => setZoom(Math.min(maxZoom, zoom + 10))}><Plus size={16} /></button>
+        <button type="button" className="side-toggle" aria-label="Side view" aria-pressed={side} title={side ? 'Show front view' : 'Show side view'} onClick={() => setSide(!side)}>
+          <PanelRight size={15} /> <span>Side</span>
+        </button>
         <button type="button" className="expand" aria-label={maximized ? 'Close expanded preview' : 'Expand preview'} onClick={onExpand}>{maximized ? <X size={16} /> : <Maximize size={16} />}</button>
       </div>
     </div>
   </section>;
 }
 
-function BuildControls({ design, update }) {
+function dimensionDraft({ width, height }) {
+  return { width: String(width), height: String(height) };
+}
+
+function CustomSizeFields({ shape, draft, onChange, invalid }) {
+  const linked = shape === 'square';
+  const fields = shape === 'round' ? [['width', 'Diameter']] : [['width', 'Width'], ['height', 'Height']];
+  const description = invalid ? 'custom-size-error' : linked ? 'linked-dimensions' : undefined;
+  return <>
+    <div className="dimension-fields">
+      {fields.map(([dimension, label]) => {
+        return <label className="input-label" key={dimension}>
+          {label} (in)
+          <input type="number" step="any" inputMode="decimal" value={draft[dimension]}
+            aria-invalid={!validDimension(Number(draft[dimension])) || undefined}
+            aria-describedby={description}
+            onChange={event => onChange(dimension, event.target.value)} />
+        </label>;
+      })}
+    </div>
+    {linked && <p className="field-hint" id="linked-dimensions">Width and height stay equal for this shape.</p>}
+    {invalid && <p className="error" id="custom-size-error" role="status">Enter positive dimensions in inches.</p>}
+  </>;
+}
+
+function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize }) {
   function changeShape(shape) {
-    const height = shape === 'rectangle' ? Math.max(6, Math.round(design.width * 0.65)) : design.width;
-    update({ shape, height });
+    if (shape === design.shape) return;
+    const dimensions = sizeDraft
+      ? { width: design.width, height: design.width }
+      : presetDimensions(shape, design.width);
+    if (sizeDraft) setSizeDraft(dimensionDraft(dimensions));
+    update({ shape, ...dimensions });
+  }
+
+  function selectPreset(width) {
+    setSizeDraft(null);
+    update(presetDimensions(design.shape, width));
+  }
+
+  function changeDimension(key, value) {
+    const draft = design.shape === 'rectangle' ? { ...sizeDraft, [key]: value } : { width: value, height: value };
+    setSizeDraft(draft);
+    const dimensions = readCustomDimensions(design.shape, draft);
+    if (dimensions) update(dimensions);
   }
 
   return <>
@@ -186,12 +248,15 @@ function BuildControls({ design, update }) {
     </fieldset>
     <fieldset>
       <legend>Size <span className="unit-label">INCHES</span></legend>
-      <div className="size-options">
-        {[18, 24, 30, 36].map(size => <Choice key={size} selected={design.width === size} onClick={() => update({
-          width: size, height: design.shape === 'rectangle' ? Math.round(size * 0.65) : size,
-        })}>{size}″</Choice>)}
+      <div className="size-options size-selector">
+        {presetWidths.map(size => <Choice key={size} selected={!sizeDraft && design.width === size} onClick={() => selectPreset(size)}>
+          {size}{'\u2033'}
+        </Choice>)}
+        <Choice selected={Boolean(sizeDraft)} onClick={() => { if (!sizeDraft) setSizeDraft(dimensionDraft(design)); }}>Custom</Choice>
       </div>
-      <p className="field-hint">{design.shape === 'round' ? 'Measured across the diameter.' : design.width + '″ wide × ' + design.height + '″ high.'}</p>
+      {sizeDraft
+        ? <CustomSizeFields shape={design.shape} draft={sizeDraft} onChange={changeDimension} invalid={invalidSize} />
+        : <p className="field-hint">{design.shape === 'round' ? 'Measured across the diameter.' : formatDesignSize(design)}</p>}
     </fieldset>
     <fieldset>
       <legend>Frame finish</legend>
@@ -333,7 +398,7 @@ function MockupDialog({ dialog, preview, design, mode }) {
         light: temperatures.find(({ kelvin }) => kelvin === design.kelvin),
       });
       const mode = comparison ? 'day-and-night' : (night ? 'night' : 'day');
-      downloadFile(png, 'form-and-glow-' + mode + '.png');
+      downloadFile(png, 'signmakerz-lightbox-' + mode + '.png');
       setMessage('PNG ready.');
     } catch {
       setFailed(true);
@@ -349,7 +414,7 @@ function MockupDialog({ dialog, preview, design, mode }) {
     <div className="review-content">
       <button className="close" aria-label="Close export options" onClick={() => dialog.current.close()}><X size={20} /></button>
       <h2 id="mockup-title">Download your mockup</h2>
-      <p className="control-description">Save a PNG with your artwork, preview scene and lightbox specifications.</p>
+      <p className="control-description">Save a front-view PNG with your artwork, preview scene and lightbox specifications.</p>
       <fieldset>
         <legend>Views to include</legend>
         <div className="mockup-options">
@@ -382,11 +447,63 @@ function downloadFile(blob, filename) {
 
 function downloadDesign(design) {
   const blob = new Blob([JSON.stringify({ ...design, units: 'inches' }, null, 2)], { type: 'application/json' });
-  downloadFile(blob, 'lightbox-design.json');
+  downloadFile(blob, 'signmakerz-lightbox-design.json');
+}
+
+function usePriceEstimate({ shape, width, height, finish }) {
+  const selection = useMemo(() => ({ shape, width, height, finish }), [shape, width, height, finish]);
+  const [quote, setQuote] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    getLightboxPrice(selection).then(({ amountInCents, currency }) => {
+      if (!active) return;
+      const money = new Intl.NumberFormat('en-US', { style: 'currency', currency });
+      setQuote({ selection, display: money.format(amountInCents / 100) });
+    }).catch(() => {
+      if (active) setQuote({ selection, display: 'Price unavailable' });
+    });
+
+    return () => { active = false; };
+  }, [selection]);
+
+  return quote?.selection === selection ? quote.display : 'Calculating...';
+}
+
+function DesignComparisonCard({ design, title, scene, position, night, comparisonSize }) {
+  const price = usePriceEstimate(design);
+  const shape = shapes.find(({ id }) => id === design.shape);
+  const finish = finishes.find(({ id }) => id === design.finish);
+
+  return <section className="design-compare-card" aria-label={title}>
+    <div className="compare-card-title"><h3>{title}</h3><span role="status">{price}</span></div>
+    <PreviewPane design={design} scene={scene} position={position} night={night} zoom={100} comparisonSize={comparisonSize} />
+    <p>{shape.name} / {formatDesignSize(design)} / {finish.name}</p>
+  </section>;
+}
+
+function DesignComparisonDialog({ dialog, open, onClose, reference, design, scene, position, night, onReplace }) {
+  const comparisonSize = reference && Math.max(reference.width, reference.height, design.width, design.height);
+  return <dialog className="design-compare-dialog" ref={dialog} aria-labelledby="compare-design-title" onClose={onClose}
+    onClick={event => { if (event.target === event.currentTarget) dialog.current.close(); }}>
+    {open && reference && <div className="review-content">
+      <button className="close" aria-label="Close design comparison" onClick={() => dialog.current.close()}><X size={20} /></button>
+      <h2 id="compare-design-title">Compare designs</h2>
+      <p className="control-description">{night ? 'Night' : 'Day'} previews with estimated prices in USD.</p>
+      <div className="design-compare-grid">
+        <DesignComparisonCard design={reference} title="Design A" scene={scene} position={position} night={night} comparisonSize={comparisonSize} />
+        <DesignComparisonCard design={design} title="Design B (current)" scene={scene} position={position} night={night} comparisonSize={comparisonSize} />
+      </div>
+      <button type="button" className="text-button compare-replace" onClick={onReplace}><RotateCcw size={14} /> Replace Design A with current design</button>
+    </div>}
+  </dialog>;
 }
 
 function App() {
   const [design, setDesign] = useState(initialDesign);
+  const [sizeDraft, setSizeDraft] = useState(null);
+  const invalidSize = Boolean(sizeDraft && !readCustomDimensions(design.shape, sizeDraft));
+  const price = usePriceEstimate(design);
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState('night');
   const [zoom, setZoom] = useState(100);
@@ -394,6 +511,13 @@ function App() {
   const [scene, setScene] = useState(null);
   const [position, setPosition] = useState(centered);
   const [sceneOpen, setSceneOpen] = useState(false);
+  const [side, setSide] = useState(false);
+  const [reference, setReference] = useState(null);
+  const [designComparisonOpen, setDesignComparisonOpen] = useState(false);
+  const [savedDraft, setSavedDraft] = useState(null);
+  const [draftBusy, setDraftBusy] = useState(true);
+  const [editorStatus, setEditorStatus] = useState('');
+  const compareDesigns = useRef(null);
   const sceneDialog = useRef(null);
   const expanded = useRef(null);
   const mockupDialog = useRef(null);
@@ -401,7 +525,53 @@ function App() {
   const review = useRef(null);
   const panelHeading = useRef(null);
   const update = changes => setDesign(current => ({ ...current, ...changes }));
-  const preview = { design, mode, setMode, zoom, setZoom, scene, position, setPosition };
+  const preview = { design, mode, setMode, zoom, setZoom, scene, position, setPosition, side, setSide };
+
+  useEffect(() => {
+    let active = true;
+    readDesignDraft().then(draft => {
+      if (active) setSavedDraft(draft);
+    }).catch(() => {
+      if (active) setEditorStatus('Saved designs are unavailable in this browser.');
+    }).finally(() => {
+      if (active) setDraftBusy(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function saveDraft() {
+    setDraftBusy(true);
+    const snapshot = { design, sizeDraft, step, mode, zoom, scene, position, side, reference };
+    try {
+      await writeDesignDraft(snapshot);
+      setSavedDraft(snapshot);
+      setEditorStatus('Draft saved in this browser.');
+    } catch {
+      setEditorStatus('This browser could not save the draft.');
+    } finally {
+      setDraftBusy(false);
+    }
+  }
+
+  function resumeDraft() {
+    if (!savedDraft) return;
+    setDesign(savedDraft.design);
+    setSizeDraft(savedDraft.sizeDraft);
+    setStep(savedDraft.step);
+    setMode(savedDraft.mode);
+    setZoom(savedDraft.zoom);
+    setScene(savedDraft.scene);
+    setPosition(savedDraft.position);
+    setSide(savedDraft.side);
+    setReference(savedDraft.reference);
+    setResetKey(key => key + 1);
+    setEditorStatus('Saved draft restored.');
+  }
+
+  function rememberDesign() {
+    setReference(design);
+    setEditorStatus('Design A set. Edit the current design, then select Compare designs.');
+  }
 
   function changeScene(nextScene) {
     setScene(nextScene);
@@ -412,12 +582,15 @@ function App() {
 
   function reset() {
     setDesign(initialDesign);
+    setSizeDraft(null);
     setStep(0);
     setMode('night');
+    setSide(false);
     setZoom(100);
     setResetKey(key => key + 1);
     setScene(null);
     setPosition(centered);
+    setEditorStatus('');
   }
 
   function goToStep(index) {
@@ -426,24 +599,8 @@ function App() {
   }
 
   return <>
-    <header className="header">
-      <div className="header-inner">
-        <a className="brand" href="./" aria-label="Form and Glow studio"><BrandMark /> <span>form<span className="brand-amp">&</span>glow<span className="period">.</span></span></a>
-        <div className="header-label">Lightbox Studio</div>
-        <button className="text-button reset" onClick={reset}><RotateCcw size={15} /> Reset design</button>
-      </div>
-    </header>
     <main className="shell">
-      <div className="intro">
-        <div>
-          <div className="eyebrow"><span /> THE LIGHTBOX STUDIO</div>
-          <h1>Design your <em>lightbox.</em></h1>
-          <p>Make it yours. See it glow.</p>
-        </div>
-        <button className="mockup-launch" onClick={() => mockupDialog.current.showModal()}>
-          <ArrowDownToLine size={16} /> Download mockup
-        </button>
-      </div>
+      <h1 className="sr-only">Lightbox customizer</h1>
       <div className="workspace">
         <div className="preview-column">
           <Preview {...preview} previewRef={stage} onExpand={() => expanded.current.showModal()} />
@@ -451,35 +608,66 @@ function App() {
             <span className="scene-icon">{scene ? <Move size={18} /> : <ImagePlus size={18} />}</span>
             <div className="scene-copy">
               <strong>On your wall</strong>
-              <p>{scene ? 'Drag to position. Use zoom to adjust the size.' : 'See the sign on a photo of your space.'}</p>
+              <p>{scene ? (side ? 'Switch to the front view to position your sign.' : 'Drag to position. Use zoom to adjust the size.') : 'See the sign on a photo of your space.'}</p>
             </div>
             {scene && <button className="scene-center" onClick={() => setPosition(centered)} aria-label="Center lightbox" title="Center lightbox"><RotateCcw size={15} /></button>}
             <button className="scene-action" onClick={() => { setSceneOpen(true); sceneDialog.current.showModal(); }}>
               {scene ? 'Change photo' : 'Add wall photo'} <ArrowRight size={14} />
             </button>
           </section>
+          <div className="editor-tools" role="group" aria-label="Design actions">
+            <button type="button" className="text-button reset" onClick={reset}><RotateCcw size={15} /> Reset design</button>
+            <button type="button" className="text-button" disabled={draftBusy} onClick={saveDraft}><Save size={15} /> Save draft</button>
+            {savedDraft && <button type="button" className="text-button" disabled={draftBusy} onClick={resumeDraft}>Resume draft</button>}
+            <button type="button" className="text-button" disabled={invalidSize}
+              onClick={() => {
+                if (reference) {
+                  setDesignComparisonOpen(true);
+                  compareDesigns.current.showModal();
+                } else {
+                  rememberDesign();
+                }
+              }}>
+              <Columns2 size={15} /> {reference ? 'Compare designs' : 'Save as Design A'}
+            </button>
+            <button className="mockup-launch" onClick={() => mockupDialog.current.showModal()}>
+              <ArrowDownToLine size={16} /> Download mockup
+            </button>
+          </div>
+          {editorStatus && <p className="editor-status" role="status">{editorStatus}</p>}
         </div>
         <section className="controls" aria-labelledby="panel-title">
           <div className="step-nav" aria-label="Design steps">
-            {steps.map((name, index) => <button key={name} aria-current={step === index ? 'step' : undefined} onClick={() => setStep(index)}><span>{index + 1}</span>{name}</button>)}
+            {steps.map((name, index) => <button key={name} aria-current={step === index ? 'step' : undefined} disabled={invalidSize && index !== 0} onClick={() => setStep(index)}><span>{index + 1}</span>{name}</button>)}
           </div>
           <div className="control-body">
             <h2 id="panel-title" ref={panelHeading} tabIndex={-1}>{['Build your lightbox', 'Add your artwork', 'Set the glow'][step]}</h2>
             <p className="control-description">{['Choose a shape, size and frame finish.', 'Upload a logo or edit the sample lettering.', 'Tune the color and brightness of your sign.'][step]}</p>
-            {step === 0 && <BuildControls design={design} update={update} />}
+            {step === 0 && <BuildControls design={design} update={update} sizeDraft={sizeDraft} setSizeDraft={setSizeDraft} invalidSize={invalidSize} />}
             {step === 1 && <ArtworkControls key={resetKey} design={design} update={update} />}
             {step === 2 && <LightingControls design={design} update={update} />}
           </div>
           <div className="control-footer">
-            {step > 0 && <button className="back" aria-label="Previous step" onClick={() => goToStep(step - 1)}><ArrowLeft size={18} /></button>}
-            <button className="primary" onClick={() => step < 2 ? goToStep(step + 1) : review.current.showModal()}>
-              {step < 2 ? 'Continue to ' + steps[step + 1].toLowerCase() : 'Review design'} <ArrowRight size={17} />
-            </button>
+            <div className="price-estimate">
+              <div>
+                <span className="price-label">Estimated price</span>
+                <small>Sample pricing in USD</small>
+              </div>
+              <span className="price-total" role="status">{invalidSize ? 'Size required' : price}</span>
+            </div>
+            <div className="control-actions">
+              {step > 0 && <button className="back" aria-label="Previous step" onClick={() => goToStep(step - 1)}><ArrowLeft size={18} /></button>}
+              <button className="primary" disabled={invalidSize} onClick={() => step < 2 ? goToStep(step + 1) : review.current.showModal()}>
+                {step < 2 ? 'Continue to ' + steps[step + 1].toLowerCase() : 'Review design'} <ArrowRight size={17} />
+              </button>
+            </div>
           </div>
         </section>
       </div>
-      <footer className="page-footer"><span><Sparkles size={14} /> Form & Glow Studio</span><span>Digital mockup · Appearance may vary in production</span></footer>
+      <footer className="page-footer"><span>Digital mockup · Appearance may vary in production</span></footer>
     </main>
+    <DesignComparisonDialog dialog={compareDesigns} open={designComparisonOpen} onClose={() => setDesignComparisonOpen(false)} reference={reference} design={design} scene={scene} position={position}
+      night={mode !== 'day'} onReplace={() => { rememberDesign(); compareDesigns.current.close(); }} />
     <MockupDialog key={mode} dialog={mockupDialog} preview={stage} design={design} mode={mode} />
     <dialog className="scene-dialog" ref={sceneDialog} aria-labelledby="scene-title"
       onClose={() => setSceneOpen(false)}
@@ -499,6 +687,7 @@ function App() {
           <div><dt>Frame</dt><dd>{finishes.find(({ id }) => id === design.finish).name}</dd></div>
           <div><dt>Artwork</dt><dd>{design.artworkName || design.title || design.caption || 'Blank'}</dd></div>
           <div><dt>Lighting</dt><dd>{design.kelvin}K · {design.brightness}%</dd></div>
+          <div><dt>Estimated price</dt><dd className="review-price">{price}</dd></div>
         </dl>
         <button className="primary" onClick={() => downloadDesign(design)}>Download specifications <ArrowDownToLine size={17} /></button>
       </div>

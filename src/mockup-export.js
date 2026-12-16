@@ -1,4 +1,12 @@
-const palette = { paper: '#f7f5ef', ink: '#25231f', muted: '#6c655a', accent: '#ad462c' };
+function readTheme(preview) {
+  const styles = getComputedStyle(preview);
+  return {
+    paper: styles.getPropertyValue('--paper').trim(),
+    ink: styles.getPropertyValue('--ink').trim(),
+    muted: styles.getPropertyValue('--muted').trim(),
+    bodyFont: styles.getPropertyValue('--body-font').trim(),
+  };
+}
 
 function relativeBox(element, stage) {
   const rect = element.getBoundingClientRect();
@@ -180,7 +188,7 @@ function paintSign(context, mockup, design, finish, light, artwork, night) {
 function paintPanel(context, panel, mockup, assets, options) {
   const { x, y, width, height } = panel;
   const { brick, photo, artwork } = assets;
-  const { design, finish, light, night } = options;
+  const { design, finish, light, night, bodyFont } = options;
 
   context.save();
   context.beginPath();
@@ -220,13 +228,15 @@ function paintPanel(context, panel, mockup, assets, options) {
   context.roundRect(x + 18, y + 18, 86, 34, 7);
   context.fill();
   context.fillStyle = '#fff3df';
-  context.font = '700 15px "DM Sans", Arial, sans-serif';
+  context.font = '700 15px ' + bodyFont;
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   context.fillText(night ? 'NIGHT' : 'DAY', x + 61, y + 35);
 }
 
 export async function createMockupPng(preview, { design, finish, light, night, comparison, sizeLabel, shapeLabel }) {
+  await document.fonts.ready;
+  const theme = readTheme(preview);
   const mockup = capturePreview(preview);
   const [brick, photo, artwork] = await Promise.all([
     loadImage(import.meta.env.BASE_URL + 'brick-wall.jpg'),
@@ -240,28 +250,19 @@ export async function createMockupPng(preview, { design, finish, light, night, c
   const gap = 24;
   const width = comparison ? 1000 : 1400;
   const height = Math.round(width * mockup.height / mockup.width);
-  const top = 116;
+  const top = padding;
   const bottom = top + height;
   canvas.width = modes.length * width + (modes.length - 1) * gap + padding * 2;
   canvas.height = bottom + 126;
 
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas unavailable');
-  context.fillStyle = palette.paper;
+  context.fillStyle = theme.paper;
   context.fillRect(0, 0, canvas.width, canvas.height);
-
-  context.textBaseline = 'middle';
-  context.fillStyle = palette.ink;
-  context.font = '43px "Instrument Serif", Georgia, serif';
-  context.fillText('Lightbox mockup', padding, 60);
-  context.textAlign = 'right';
-  context.fillStyle = palette.accent;
-  context.font = '37px "Instrument Serif", Georgia, serif';
-  context.fillText('form&glow.', canvas.width - padding, 60);
 
   for (const [index, isNight] of modes.entries()) {
     paintPanel(context, { x: padding + index * (width + gap), y: top, width, height }, mockup, { brick, photo, artwork }, {
-      design, finish, light, night: isNight,
+      design, finish, light, night: isNight, bodyFont: theme.bodyFont,
     });
   }
 
@@ -274,15 +275,15 @@ export async function createMockupPng(preview, { design, finish, light, night, c
   const columnWidth = (canvas.width - padding * 2) / specs.length;
   for (const [index, [label, value]] of specs.entries()) {
     const x = padding + index * columnWidth;
-    context.fillStyle = palette.muted;
-    context.font = '700 14px "DM Sans", Arial, sans-serif';
+    context.fillStyle = theme.muted;
+    context.font = '700 14px ' + theme.bodyFont;
     context.fillText(label, x, bottom + 31);
-    context.fillStyle = palette.ink;
-    context.font = '500 23px "DM Sans", Arial, sans-serif';
+    context.fillStyle = theme.ink;
+    context.font = '500 23px ' + theme.bodyFont;
     context.fillText(value, x, bottom + 57);
   }
-  context.fillStyle = palette.muted;
-  context.font = '15px "DM Sans", Arial, sans-serif';
+  context.fillStyle = theme.muted;
+  context.font = '15px ' + theme.bodyFont;
   context.fillText('Digital mockup / Appearance and scale may vary in production.', padding, bottom + 99);
 
   return new Promise((resolve, reject) => canvas.toBlob(
