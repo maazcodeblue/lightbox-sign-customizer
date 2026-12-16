@@ -1,0 +1,509 @@
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  ArrowDownToLine, ArrowLeft, ArrowRight, Check, Circle, Columns2, ImagePlus, Maximize,
+  Minus, Moon, Move, Plus, RectangleHorizontal, RotateCcw, Sparkles, Square, Sun, X,
+} from 'lucide-react';
+import { createMockupPng } from './mockup-export.js';
+import './styles.css';
+
+const shapes = [
+  { id: 'round', name: 'Round', icon: Circle },
+  { id: 'rectangle', name: 'Rectangle', icon: RectangleHorizontal },
+  { id: 'square', name: 'Square', icon: Square },
+];
+
+const finishes = [
+  { id: 'black', name: 'Matte Black', color: '#242321' },
+  { id: 'silver', name: 'Brushed Silver', color: '#bdbab1' },
+  { id: 'bronze', name: 'Warm Bronze', color: '#966447' },
+];
+
+const temperatures = [
+  { kelvin: 2700, name: 'Warm', face: '#ffe1a1', glow: '250, 162, 68' },
+  { kelvin: 4000, name: 'Neutral', face: '#fff4d9', glow: '255, 218, 155' },
+  { kelvin: 6500, name: 'Cool', face: '#ebf9ff', glow: '173, 211, 255' },
+];
+
+const steps = ['Build', 'Artwork', 'Lighting'];
+const initialDesign = {
+  shape: 'round', width: 24, height: 24, finish: 'black',
+  artwork: null, artworkName: '', artworkFit: 'contain',
+  title: 'Daybreak', caption: 'COFFEE COMPANY', ink: '#442c1f',
+  kelvin: 2700, brightness: 85,
+};
+
+function Choice({ selected, children, className = '', ...props }) {
+  return <button type="button" className={'choice ' + className} aria-pressed={selected} {...props}>{children}</button>;
+}
+
+function BrandMark() {
+  return <span className="brand-mark"><Sparkles size={21} strokeWidth={1.7} /></span>;
+}
+
+function SignArtwork({ design }) {
+  if (design.artwork) {
+    return <img className={'uploaded-art ' + design.artworkFit} src={design.artwork} alt="Uploaded sign artwork" />;
+  }
+
+  return <div className="sample-art" style={{ color: design.ink }}>
+    <div className="art-label"><span /> EST. 2018 <span /></div>
+    <div className="sample-sun"><Sun size="100%" strokeWidth={1.25} /></div>
+    <div className="art-title" style={{ fontSize: Math.min(16, 132 / Math.max(1, design.title.length)) + 'cqi' }}>{design.title}</div>
+    <div className="art-caption">{design.caption}</div>
+  </div>;
+}
+
+const centered = { x: 50, y: 50 };
+
+function clampPlacement(value) {
+  return Math.max(8, Math.min(92, value));
+}
+
+function PreviewPane({ design, night, zoom, scene, position, setPosition, label, previewRef }) {
+  const drag = useRef(null);
+  const placementHelp = useId();
+
+  function startDrag(event) {
+    if (event.button !== 0 || drag.current) return;
+    const plane = event.currentTarget.parentElement;
+    const { width, height } = plane.getBoundingClientRect();
+    drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, width, height, position };
+    plane.setPointerCapture(event.pointerId);
+  }
+
+  function moveSign(event) {
+    const start = drag.current;
+    if (!start || event.pointerId !== start.pointer) return;
+    setPosition({
+      x: clampPlacement(start.position.x + 100 * (event.clientX - start.x) / start.width),
+      y: clampPlacement(start.position.y + 100 * (event.clientY - start.y) / start.height),
+    });
+  }
+
+  function endDrag(event) {
+    if (event.pointerId === drag.current?.pointer) drag.current = null;
+  }
+
+  function nudgeSign(event) {
+    const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const direction = directions[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    const amount = event.shiftKey ? 5 : 1;
+    setPosition(previous => ({
+      x: clampPlacement(previous.x + direction[0] * amount),
+      y: clampPlacement(previous.y + direction[1] * amount),
+    }));
+  }
+
+  const light = temperatures.find(({ kelvin }) => kelvin === design.kelvin);
+  const finish = finishes.find(({ id }) => id === design.finish);
+  const ratio = design.width / design.height;
+  const size = Math.sqrt(design.width / 24);
+  const width = (scene ? 32 : 51) * size;
+  const height = (scene ? 43 : 68) * size;
+  return <div ref={previewRef} className={'preview-pane ' + (night ? 'night' : 'day')}
+    role={label ? 'group' : undefined} aria-label={label} style={{
+      '--face': light.face, '--glow': light.glow, '--power': design.brightness / 100,
+      '--frame': finish.color,
+    }}>
+    <div className="wall" />
+    {label && <div className="pane-label">{label}</div>}
+    {scene && <p className="sr-only" id={placementHelp}>Use the arrow keys to move the lightbox. Hold Shift to move farther.</p>}
+    <div className={'sign-area' + (scene ? ' with-photo' : '')}>
+      <div className="placement-plane" style={scene ? { '--photo-ratio': scene.ratio } : undefined}
+        onPointerMove={scene ? moveSign : undefined} onPointerUp={scene ? endDrag : undefined}
+        onPointerCancel={scene ? endDrag : undefined} onLostPointerCapture={scene ? endDrag : undefined}>
+        {scene && <img className="scene-photo" src={scene.source} alt="" draggable={false} />}
+        <div className="sign-fit" style={{
+          '--ratio': ratio, '--width': width + 'cqw', '--height': height + 'cqh', '--zoom': zoom / 100,
+          '--sign-x': position.x + '%', '--sign-y': position.y + '%',
+        }} {...(scene && {
+          tabIndex: 0, role: 'group', 'aria-label': 'Position lightbox', 'aria-describedby': placementHelp,
+          onPointerDown: startDrag, onKeyDown: nudgeSign,
+        })}>
+          <div className={'lightbox ' + design.shape}>
+            <div className="face"><SignArtwork design={design} /></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>;
+}
+
+const previewModes = [
+  { id: 'day', text: 'Day', icon: Sun },
+  { id: 'night', text: 'Night', icon: Moon },
+  { id: 'compare', text: 'Compare', icon: Columns2 },
+];
+
+function Preview({ design, mode, setMode, zoom, setZoom, scene, position, setPosition, onExpand, maximized, previewRef }) {
+  const comparison = mode === 'compare';
+  const light = temperatures.find(({ kelvin }) => kelvin === design.kelvin);
+  const minZoom = scene ? 20 : 60;
+  const maxZoom = scene ? 200 : 140;
+  const dimensions = design.shape === 'round' ? design.width + '\u2033 DIA' : formatDesignSize(design);
+  const pane = { design, zoom, scene, position, setPosition };
+
+  return <section className={'preview ' + mode} aria-label="Live lightbox preview">
+    <div className="preview-top">
+      <div className="live"><i /> LIVE PREVIEW</div>
+      <div className="modes" role="group" aria-label="Preview environment">
+        {previewModes.map(({ id, text, icon: Icon }) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}><Icon size={15} /> {text}</button>)}
+      </div>
+    </div>
+    <div className={'preview-views' + (comparison ? ' side-by-side' : '')}>
+      {comparison && <PreviewPane key="day" {...pane} night={false} label="Day" />}
+      <PreviewPane key="primary" {...pane} night={mode !== 'day'} label={comparison ? 'Night' : undefined} previewRef={previewRef} />
+    </div>
+    <div className="preview-bottom">
+      <div className="preview-meta">{dimensions}<span />{light.kelvin}K {light.name}</div>
+      <div className="preview-actions">
+        <button type="button" aria-label="Zoom out" disabled={zoom <= minZoom} onClick={() => setZoom(Math.max(minZoom, zoom - 10))}><Minus size={16} /></button>
+        <button type="button" className="zoom-value" aria-label="Reset zoom" onClick={() => setZoom(100)}>{zoom}%</button>
+        <button type="button" aria-label="Zoom in" disabled={zoom >= maxZoom} onClick={() => setZoom(Math.min(maxZoom, zoom + 10))}><Plus size={16} /></button>
+        <button type="button" className="expand" aria-label={maximized ? 'Close expanded preview' : 'Expand preview'} onClick={onExpand}>{maximized ? <X size={16} /> : <Maximize size={16} />}</button>
+      </div>
+    </div>
+  </section>;
+}
+
+function BuildControls({ design, update }) {
+  function changeShape(shape) {
+    const height = shape === 'rectangle' ? Math.max(6, Math.round(design.width * 0.65)) : design.width;
+    update({ shape, height });
+  }
+
+  return <>
+    <fieldset>
+      <legend>Shape</legend>
+      <div className="shape-options">
+        {shapes.map(({ id, name, icon: Icon }) => <Choice key={id} selected={design.shape === id} onClick={() => changeShape(id)}>
+          <Icon size={23} strokeWidth={1.5} /> {name}
+        </Choice>)}
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Size <span className="unit-label">INCHES</span></legend>
+      <div className="size-options">
+        {[18, 24, 30, 36].map(size => <Choice key={size} selected={design.width === size} onClick={() => update({
+          width: size, height: design.shape === 'rectangle' ? Math.round(size * 0.65) : size,
+        })}>{size}″</Choice>)}
+      </div>
+      <p className="field-hint">{design.shape === 'round' ? 'Measured across the diameter.' : design.width + '″ wide × ' + design.height + '″ high.'}</p>
+    </fieldset>
+    <fieldset>
+      <legend>Frame finish</legend>
+      <div className="finish-options">
+        {finishes.map(({ id, name, color }) => <button key={id} type="button" className="finish" aria-pressed={design.finish === id} onClick={() => update({ finish: id })}>
+          <span className="swatch" style={{ '--swatch': color }}>{design.finish === id && <Check size={13} />}</span>
+          {name}
+        </button>)}
+      </div>
+    </fieldset>
+  </>;
+}
+
+function useImageUpload(onImage) {
+  const [error, setError] = useState('');
+  const pending = useRef(0);
+  useEffect(() => () => { ++pending.current; }, []);
+  async function upload(event) {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    const request = ++pending.current;
+    setError('');
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+      setError('Choose a PNG, JPG or WebP file up to 8 MB.');
+      return;
+    }
+
+    try {
+      const source = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const image = new Image();
+      image.src = source;
+      await image.decode();
+      if (pending.current === request) onImage({ source, name: file.name, ratio: image.naturalWidth / image.naturalHeight });
+    } catch {
+      if (pending.current === request) setError('This image could not be opened. Try a different file.');
+    }
+  }
+
+  function cancel() {
+    ++pending.current;
+    setError('');
+  }
+
+  return { error, upload, cancel };
+}
+
+function ArtworkControls({ design, update }) {
+  const { error, upload, cancel } = useImageUpload(({ source, name }) => update({ artwork: source, artworkName: name }));
+
+  return <>
+    <fieldset>
+      <legend>Upload artwork</legend>
+      <label className="upload">
+        <ImagePlus size={20} />
+        <span><strong>{design.artworkName || 'Choose an image'}</strong><small>PNG, JPG or WebP up to 8 MB</small></span>
+        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload} />
+      </label>
+      {error && <p className="error" role="alert">{error}</p>}
+    </fieldset>
+    {design.artwork ? <fieldset>
+      <legend>Image fit</legend>
+      <div className="size-options">
+        <Choice selected={design.artworkFit === 'contain'} onClick={() => update({ artworkFit: 'contain' })}>Fit</Choice>
+        <Choice selected={design.artworkFit === 'cover'} onClick={() => update({ artworkFit: 'cover' })}>Fill</Choice>
+      </div>
+      <button className="text-button remove" onClick={() => { cancel(); update({ artwork: null, artworkName: '' }); }}>Remove image</button>
+    </fieldset> : <fieldset>
+      <legend>Sign lettering</legend>
+      <label className="input-label">Main text<input value={design.title} maxLength={24} onChange={event => update({ title: event.target.value })} /></label>
+      <label className="input-label">Small text<input value={design.caption} maxLength={30} onChange={event => update({ caption: event.target.value })} /></label>
+      <label className="color-input">Ink color<input type="color" value={design.ink} onChange={event => update({ ink: event.target.value })} /></label>
+    </fieldset>}
+  </>;
+}
+
+function LightingControls({ design, update }) {
+  return <>
+    <fieldset>
+      <legend>Color temperature</legend>
+      <div className="temperature-options">
+        {temperatures.map(({ kelvin, name, face }) => <Choice key={kelvin} selected={design.kelvin === kelvin} onClick={() => update({ kelvin })}>
+          <i style={{ background: face }} /> <strong>{name}</strong><small>{kelvin}K</small>
+        </Choice>)}
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Brightness <span className="range-value">{design.brightness}%</span></legend>
+      <input className="range" type="range" aria-label="Brightness" min="10" max="100" value={design.brightness} onChange={event => update({ brightness: Number(event.target.value) })} />
+      <div className="range-ends"><span>Low</span><span>High</span></div>
+    </fieldset>
+  </>;
+}
+
+function SceneDialogContent({ scene, onImage, onStudio, onClose }) {
+  const { error, upload } = useImageUpload(onImage);
+
+  return <div className="review-content">
+    <button className="close" aria-label="Close wall preview settings" onClick={onClose}><X size={20} /></button>
+    <h2 id="scene-title">See it on your wall</h2>
+    <p className="control-description">Choose a front-facing photo of your storefront or room so you can see where the lightbox will sit.</p>
+    <label className="upload">
+      <ImagePlus size={20} />
+      <span><strong>{scene ? 'Replace photo' : 'Choose a wall photo'}</strong><small>PNG, JPG or WebP up to 8 MB</small></span>
+      <input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload} />
+    </label>
+    {error && <p className="error" role="alert">{error}</p>}
+    {scene && <button className="text-button remove" onClick={onStudio}><RotateCcw size={14} /> Return to studio wall</button>}
+  </div>;
+}
+
+function formatDesignSize(design) {
+  return design.shape === 'round'
+    ? design.width + '\u2033 diameter'
+    : design.width + '\u2033 \u00d7 ' + design.height + '\u2033';
+}
+
+function MockupDialog({ dialog, preview, design, mode }) {
+  const [comparison, setComparison] = useState(mode === 'compare');
+  const night = mode !== 'day';
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
+
+  async function download() {
+    setBusy(true);
+    setMessage('');
+    setFailed(false);
+    try {
+      const png = await createMockupPng(preview.current, {
+        design, night, comparison, sizeLabel: formatDesignSize(design),
+        shapeLabel: shapes.find(({ id }) => id === design.shape).name,
+        finish: finishes.find(({ id }) => id === design.finish),
+        light: temperatures.find(({ kelvin }) => kelvin === design.kelvin),
+      });
+      const mode = comparison ? 'day-and-night' : (night ? 'night' : 'day');
+      downloadFile(png, 'form-and-glow-' + mode + '.png');
+      setMessage('PNG ready.');
+    } catch {
+      setFailed(true);
+      setMessage('The mockup could not be exported. Try downloading again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <dialog className="mockup-dialog" ref={dialog} aria-labelledby="mockup-title"
+    onClose={() => setMessage('')}
+    onClick={event => { if (event.target === event.currentTarget) dialog.current.close(); }}>
+    <div className="review-content">
+      <button className="close" aria-label="Close export options" onClick={() => dialog.current.close()}><X size={20} /></button>
+      <h2 id="mockup-title">Download your mockup</h2>
+      <p className="control-description">Save a PNG with your artwork, preview scene and lightbox specifications.</p>
+      <fieldset>
+        <legend>Views to include</legend>
+        <div className="mockup-options">
+          <label>
+            <input type="radio" name="mockup-layout" checked={!comparison} onChange={() => { setComparison(false); setMessage(''); }} disabled={busy} />
+            <span><strong>Single view</strong><small>{night ? 'Night' : 'Day'} preview</small></span>
+          </label>
+          <label>
+            <input type="radio" name="mockup-layout" checked={comparison} onChange={() => { setComparison(true); setMessage(''); }} disabled={busy} />
+            <span><strong>Day and night</strong><small>Both views side by side</small></span>
+          </label>
+        </div>
+      </fieldset>
+      <button className="primary mockup-download" onClick={download} disabled={busy}>
+        {busy ? 'Creating PNG...' : 'Download PNG'} <ArrowDownToLine size={17} />
+      </button>
+      {message && <p className={failed ? 'error' : 'download-status'} role={failed ? 'alert' : 'status'}>{message}</p>}
+    </div>
+  </dialog>;
+}
+
+function downloadFile(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function downloadDesign(design) {
+  const blob = new Blob([JSON.stringify({ ...design, units: 'inches' }, null, 2)], { type: 'application/json' });
+  downloadFile(blob, 'lightbox-design.json');
+}
+
+function App() {
+  const [design, setDesign] = useState(initialDesign);
+  const [step, setStep] = useState(0);
+  const [mode, setMode] = useState('night');
+  const [zoom, setZoom] = useState(100);
+  const [resetKey, setResetKey] = useState(0);
+  const [scene, setScene] = useState(null);
+  const [position, setPosition] = useState(centered);
+  const [sceneOpen, setSceneOpen] = useState(false);
+  const sceneDialog = useRef(null);
+  const expanded = useRef(null);
+  const mockupDialog = useRef(null);
+  const stage = useRef(null);
+  const review = useRef(null);
+  const panelHeading = useRef(null);
+  const update = changes => setDesign(current => ({ ...current, ...changes }));
+  const preview = { design, mode, setMode, zoom, setZoom, scene, position, setPosition };
+
+  function changeScene(nextScene) {
+    setScene(nextScene);
+    setPosition(centered);
+    setZoom(100);
+    sceneDialog.current.close();
+  }
+
+  function reset() {
+    setDesign(initialDesign);
+    setStep(0);
+    setMode('night');
+    setZoom(100);
+    setResetKey(key => key + 1);
+    setScene(null);
+    setPosition(centered);
+  }
+
+  function goToStep(index) {
+    setStep(index);
+    panelHeading.current.focus();
+  }
+
+  return <>
+    <header className="header">
+      <div className="header-inner">
+        <a className="brand" href="./" aria-label="Form and Glow studio"><BrandMark /> <span>form<span className="brand-amp">&</span>glow<span className="period">.</span></span></a>
+        <div className="header-label">Lightbox Studio</div>
+        <button className="text-button reset" onClick={reset}><RotateCcw size={15} /> Reset design</button>
+      </div>
+    </header>
+    <main className="shell">
+      <div className="intro">
+        <div>
+          <div className="eyebrow"><span /> THE LIGHTBOX STUDIO</div>
+          <h1>Design your <em>lightbox.</em></h1>
+          <p>Make it yours. See it glow.</p>
+        </div>
+        <button className="mockup-launch" onClick={() => mockupDialog.current.showModal()}>
+          <ArrowDownToLine size={16} /> Download mockup
+        </button>
+      </div>
+      <div className="workspace">
+        <div className="preview-column">
+          <Preview {...preview} previewRef={stage} onExpand={() => expanded.current.showModal()} />
+          <section className="scene-bar" aria-label="On your wall">
+            <span className="scene-icon">{scene ? <Move size={18} /> : <ImagePlus size={18} />}</span>
+            <div className="scene-copy">
+              <strong>On your wall</strong>
+              <p>{scene ? 'Drag to position. Use zoom to adjust the size.' : 'See the sign on a photo of your space.'}</p>
+            </div>
+            {scene && <button className="scene-center" onClick={() => setPosition(centered)} aria-label="Center lightbox" title="Center lightbox"><RotateCcw size={15} /></button>}
+            <button className="scene-action" onClick={() => { setSceneOpen(true); sceneDialog.current.showModal(); }}>
+              {scene ? 'Change photo' : 'Add wall photo'} <ArrowRight size={14} />
+            </button>
+          </section>
+        </div>
+        <section className="controls" aria-labelledby="panel-title">
+          <div className="step-nav" aria-label="Design steps">
+            {steps.map((name, index) => <button key={name} aria-current={step === index ? 'step' : undefined} onClick={() => setStep(index)}><span>{index + 1}</span>{name}</button>)}
+          </div>
+          <div className="control-body">
+            <h2 id="panel-title" ref={panelHeading} tabIndex={-1}>{['Build your lightbox', 'Add your artwork', 'Set the glow'][step]}</h2>
+            <p className="control-description">{['Choose a shape, size and frame finish.', 'Upload a logo or edit the sample lettering.', 'Tune the color and brightness of your sign.'][step]}</p>
+            {step === 0 && <BuildControls design={design} update={update} />}
+            {step === 1 && <ArtworkControls key={resetKey} design={design} update={update} />}
+            {step === 2 && <LightingControls design={design} update={update} />}
+          </div>
+          <div className="control-footer">
+            {step > 0 && <button className="back" aria-label="Previous step" onClick={() => goToStep(step - 1)}><ArrowLeft size={18} /></button>}
+            <button className="primary" onClick={() => step < 2 ? goToStep(step + 1) : review.current.showModal()}>
+              {step < 2 ? 'Continue to ' + steps[step + 1].toLowerCase() : 'Review design'} <ArrowRight size={17} />
+            </button>
+          </div>
+        </section>
+      </div>
+      <footer className="page-footer"><span><Sparkles size={14} /> Form & Glow Studio</span><span>Digital mockup · Appearance may vary in production</span></footer>
+    </main>
+    <MockupDialog key={mode} dialog={mockupDialog} preview={stage} design={design} mode={mode} />
+    <dialog className="scene-dialog" ref={sceneDialog} aria-labelledby="scene-title"
+      onClose={() => setSceneOpen(false)}
+      onClick={event => { if (event.target === event.currentTarget) sceneDialog.current.close(); }}>
+      {sceneOpen && <SceneDialogContent scene={scene} onImage={changeScene} onStudio={() => changeScene(null)} onClose={() => sceneDialog.current.close()} />}
+    </dialog>
+    <dialog className="expanded-dialog" ref={expanded} aria-label="Expanded preview" onClick={event => { if (event.target === event.currentTarget) expanded.current.close(); }}>
+      <Preview {...preview} maximized onExpand={() => expanded.current.close()} />
+    </dialog>
+    <dialog className="review-dialog" ref={review} aria-labelledby="review-title" onClick={event => { if (event.target === event.currentTarget) review.current.close(); }}>
+      <div className="review-content">
+        <button className="close" aria-label="Close design summary" onClick={() => review.current.close()}><X size={20} /></button>
+        <h2 id="review-title">Your lightbox</h2>
+        <dl>
+          <div><dt>Shape</dt><dd>{shapes.find(({ id }) => id === design.shape).name}</dd></div>
+          <div><dt>Size</dt><dd>{formatDesignSize(design)}</dd></div>
+          <div><dt>Frame</dt><dd>{finishes.find(({ id }) => id === design.finish).name}</dd></div>
+          <div><dt>Artwork</dt><dd>{design.artworkName || design.title || design.caption || 'Blank'}</dd></div>
+          <div><dt>Lighting</dt><dd>{design.kelvin}K · {design.brightness}%</dd></div>
+        </dl>
+        <button className="primary" onClick={() => downloadDesign(design)}>Download specifications <ArrowDownToLine size={17} /></button>
+      </div>
+    </dialog>
+  </>;
+}
+
+createRoot(document.getElementById('root')).render(<App />);
