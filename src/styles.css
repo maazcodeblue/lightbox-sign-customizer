@@ -359,7 +359,8 @@ dialog::backdrop { background: #1e1714bd; }
 .bg-picker { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 10px 12px 8px; min-width: 0; }
 .bg-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .bg-head em { color: var(--accent); font-style: normal; letter-spacing: 0; text-transform: none; }
-.bg-row { display: flex; gap: 8px; overflow-x: auto; padding: 3px 3px 8px; scroll-snap-type: x proximity; scrollbar-width: thin; }
+.bg-row { display: flex; gap: 8px; overflow-x: auto; padding: 3px 3px 8px; scroll-snap-type: x proximity; scrollbar-width: none; -ms-overflow-style: none; }
+.bg-row::-webkit-scrollbar { display: none; }
 .bg-chip { flex: 0 0 auto; width: 82px; display: grid; gap: 5px; justify-items: center; padding: 0; border: 0; background: none; scroll-snap-align: start; }
 .bg-chip small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; font-weight: 700; color: var(--muted); }
 .bg-thumb { display: block; width: 82px; height: 54px; object-fit: cover; border-radius: 9px; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line), 0 3px 8px #0002; background: #ddd; transition: transform .15s, box-shadow .15s; }
