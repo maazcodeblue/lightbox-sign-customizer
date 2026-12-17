@@ -7,6 +7,7 @@ import {
 import { createMockupPng } from './mockup-export.js';
 import { readDesignDraft, writeDesignDraft } from './design-draft.js';
 import { getLightboxPrice } from './pricing.js';
+import { scenes, getScene } from './scenes.js';
 import { presetDimensions, presetWidths, readCustomDimensions, validDimension } from './dimensions.js';
 import './styles.css';
 
@@ -514,6 +515,54 @@ function DesignComparisonDialog({ dialog, open, onClose, reference, design, scen
   </dialog>;
 }
 
+function BackgroundPicker({ scene, custom, onStudio, onPreset, onCustom }) {
+  const active = scene ? (scene.preset ? scene.id : 'custom') : 'studio';
+  const label = scene ? scene.name || 'Your photo' : 'Studio brick';
+  return <section className="bg-picker" aria-label="Preview background">
+    <div className="bg-head"><span>Background</span><em>{label}</em></div>
+    <div className="bg-row" role="group" aria-label="Choose a background">
+      <button type="button" className="bg-chip" aria-pressed={active === 'studio'} onClick={onStudio}>
+        <span className="bg-thumb studio" /><small>Studio</small>
+      </button>
+      {scenes.map(({ id, name }) => <button key={id} type="button" className="bg-chip" aria-pressed={active === id} onClick={() => onPreset(id)}>
+        <img className="bg-thumb" src={getScene(id).source} alt="" loading="lazy" draggable={false} /><small>{name}</small>
+      </button>)}
+      <button type="button" className="bg-chip custom" aria-pressed={active === 'custom'} onClick={onCustom}>
+        {custom ? <img className="bg-thumb" src={custom.source} alt="" draggable={false} /> : <span className="bg-thumb add"><ImagePlus size={18} /></span>}
+        <small>{custom ? 'Your photo' : 'Custom'}</small>
+      </button>
+    </div>
+  </section>;
+}
+
+function PricePopup({ price, invalid }) {
+  const amount = Number(price.replace(/[^0-9.]/g, ''));
+  const previous = useRef(null);
+  const [delta, setDelta] = useState(0);
+  const [pulse, setPulse] = useState(0);
+
+  useEffect(() => {
+    if (invalid || !price.includes('$') || !Number.isFinite(amount)) return;
+    if (previous.current !== null && previous.current !== amount) {
+      setDelta(amount - previous.current);
+      setPulse(count => count + 1);
+    }
+    previous.current = amount;
+  }, [amount, invalid, price]);
+
+  useEffect(() => {
+    if (!delta) return;
+    const timer = setTimeout(() => setDelta(0), 2200);
+    return () => clearTimeout(timer);
+  }, [pulse, delta]);
+
+  return <div className="price-pop" role="status" aria-live="polite">
+    <span className="pop-label">Estimated price</span>
+    <strong key={pulse} className="pop-total">{invalid ? 'Size required' : price}</strong>
+    {delta !== 0 && <span key={'d' + pulse} className={'pop-delta ' + (delta > 0 ? 'up' : 'down')}>{delta > 0 ? '+' : '−'}${Math.abs(delta).toFixed(2)}</span>}
+  </div>;
+}
+
 function App() {
   const [design, setDesign] = useState(initialDesign);
   const [sizeDraft, setSizeDraft] = useState(null);
@@ -524,6 +573,7 @@ function App() {
   const [zoom, setZoom] = useState(100);
   const [resetKey, setResetKey] = useState(0);
   const [scene, setScene] = useState(null);
+  const [customScene, setCustomScene] = useState(null);
   const [position, setPosition] = useState(centered);
   const [sceneOpen, setSceneOpen] = useState(false);
   const [side, setSide] = useState(false);
@@ -576,6 +626,7 @@ function App() {
     setMode(savedDraft.mode);
     setZoom(savedDraft.zoom);
     setScene(savedDraft.scene);
+    if (savedDraft.scene && !savedDraft.scene.preset) setCustomScene(savedDraft.scene);
     setPosition(savedDraft.position);
     setSide(savedDraft.side);
     setReference(savedDraft.reference);
@@ -588,11 +639,22 @@ function App() {
     setEditorStatus('Design A set. Edit the current design, then select Compare designs.');
   }
 
-  function changeScene(nextScene) {
+  function showScene(nextScene) {
     setScene(nextScene);
-    setPosition(centered);
-    setZoom(100);
+    setPosition(nextScene?.position ?? centered);
+    setZoom(nextScene?.zoom ?? 100);
+  }
+
+  function changeScene(nextScene) {
+    const custom = nextScene && { ...nextScene, name: 'Your photo' };
+    if (custom) setCustomScene(custom);
+    showScene(custom);
     sceneDialog.current.close();
+  }
+
+  function openCustom() {
+    if (customScene) showScene(customScene);
+    else { setSceneOpen(true); sceneDialog.current.showModal(); }
   }
 
   function reset() {
@@ -604,6 +666,7 @@ function App() {
     setZoom(100);
     setResetKey(key => key + 1);
     setScene(null);
+    setCustomScene(null);
     setPosition(centered);
     setEditorStatus('');
   }
@@ -619,15 +682,16 @@ function App() {
       <div className="workspace">
         <div className="preview-column">
           <Preview {...preview} previewRef={stage} onExpand={() => expanded.current.showModal()} />
+          <BackgroundPicker scene={scene} custom={customScene} onStudio={() => showScene(null)} onPreset={id => showScene(getScene(id))} onCustom={openCustom} />
           <section className="scene-bar" aria-label="On your wall">
             <span className="scene-icon">{scene ? <Move size={18} /> : <ImagePlus size={18} />}</span>
             <div className="scene-copy">
-              <strong>On your wall</strong>
-              <p>{scene ? (side ? 'Switch to the front view to position your sign.' : 'Drag to position. Use zoom to adjust the size.') : 'See the sign on a photo of your space.'}</p>
+              <strong>Position</strong>
+              <p>{scene ? (side ? 'Switch to the front view to position your sign.' : 'Drag to position. Use zoom to adjust the size.') : 'Pick a background above or upload a photo of your space.'}</p>
             </div>
             {scene && <button className="scene-center" onClick={() => setPosition(centered)} aria-label="Center lightbox" title="Center lightbox"><RotateCcw size={15} /></button>}
             <button className="scene-action" onClick={() => { setSceneOpen(true); sceneDialog.current.showModal(); }}>
-              {scene ? 'Change photo' : 'Add wall photo'} <ArrowRight size={14} />
+              {customScene ? 'Change photo' : 'Upload your photo'} <ArrowRight size={14} />
             </button>
           </section>
           <div className="editor-tools" role="group" aria-label="Design actions">
@@ -679,6 +743,7 @@ function App() {
           </div>
         </section>
       </div>
+      <PricePopup price={price} invalid={invalidSize} />
       <footer className="page-footer"><span>Digital mockup · Appearance may vary in production</span></footer>
     </main>
     <DesignComparisonDialog dialog={compareDesigns} open={designComparisonOpen} onClose={() => setDesignComparisonOpen(false)} reference={reference} design={design} scene={scene} position={position}
