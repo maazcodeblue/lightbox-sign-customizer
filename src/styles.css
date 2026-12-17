@@ -388,3 +388,14 @@ dialog::backdrop { background: #1e1714bd; }
 }
 @keyframes pop { 0% { transform: scale(1.28); color: #ffc9a6; } 100% { transform: scale(1); } }
 @keyframes delta { 0% { opacity: 0; transform: translateY(8px); } 12%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* Font picker */
+.ink-head.first { margin-top: 4px; }
+.font-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+.font-chip { display: grid; justify-items: center; gap: 2px; padding: 8px 2px 6px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); min-width: 0; }
+.font-chip span { font-size: 24px; line-height: 1.15; }
+.font-chip small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; font-weight: 700; color: var(--muted); }
+.font-chip:hover { border-color: var(--copper); }
+.font-chip[aria-pressed=true] { border-color: var(--copper); background: var(--selected); box-shadow: 0 0 0 1px var(--copper); }
+.font-chip[aria-pressed=true] small { color: var(--accent); }
+@media (max-width: 420px) { .font-grid { grid-template-columns: repeat(3, 1fr); } }

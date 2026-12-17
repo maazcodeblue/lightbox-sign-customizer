@@ -29,11 +29,22 @@ const temperatures = [
   { kelvin: 6500, name: 'Cool', face: '#ebf9ff', glow: '173, 211, 255' },
 ];
 
+const letteringFonts = [
+  { id: 'classic', name: 'Classic', family: 'Georgia, serif', style: 'italic', weight: 400 },
+  { id: 'elegant', name: 'Elegant', family: "'Playfair Display', Georgia, serif", style: 'italic', weight: 600 },
+  { id: 'script', name: 'Script', family: "'Pacifico', cursive", style: 'normal', weight: 400 },
+  { id: 'hand', name: 'Handwritten', family: "'Dancing Script', cursive", style: 'normal', weight: 700 },
+  { id: 'retro', name: 'Retro', family: "'Lobster', cursive", style: 'normal', weight: 400 },
+  { id: 'bold', name: 'Bold Sans', family: "'Archivo Black', 'Archivo', sans-serif", style: 'normal', weight: 400 },
+  { id: 'condensed', name: 'Condensed', family: "'Bebas Neue', Impact, sans-serif", style: 'normal', weight: 400 },
+  { id: 'modern', name: 'Modern', family: "'Montserrat', 'Archivo', sans-serif", style: 'normal', weight: 700 },
+];
+
 const steps = ['Build', 'Artwork', 'Lighting'];
 const initialDesign = {
   shape: 'round', width: 24, height: 24, finish: 'black',
   artwork: null, artworkName: '', artworkFit: 'contain',
-  title: 'Daybreak', caption: 'COFFEE COMPANY', ink: '#442c1f',
+  title: 'Daybreak', caption: 'COFFEE COMPANY', ink: '#442c1f', font: 'classic',
   kelvin: 2700, brightness: 85,
 };
 
@@ -46,10 +57,11 @@ function SignArtwork({ design }) {
     return <img className={'uploaded-art ' + design.artworkFit} src={design.artwork} alt="Uploaded sign artwork" />;
   }
 
+  const font = letteringFonts.find(({ id }) => id === design.font) || letteringFonts[0];
   return <div className="sample-art" style={{ color: design.ink }}>
     <div className="art-label"><span /> EST. 2018 <span /></div>
     <div className="sample-sun"><Sun size="100%" strokeWidth={1.25} /></div>
-    <div className="art-title" style={{ fontSize: Math.min(16, 132 / Math.max(1, design.title.length)) + 'cqi' }}>{design.title}</div>
+    <div className="art-title" style={{ fontSize: Math.min(16, 132 / Math.max(1, design.title.length)) + 'cqi', fontFamily: font.family, fontStyle: font.style, fontWeight: font.weight }}>{design.title}</div>
     <div className="art-caption">{design.caption}</div>
   </div>;
 }
@@ -216,6 +228,28 @@ function CustomSizeFields({ shape, draft, onChange, invalid }) {
   </>;
 }
 
+function LetteringStyle({ design, update }) {
+  const inkName = (inkColors.find(c => c.value.toLowerCase() === design.ink.toLowerCase()) || { name: 'Custom' }).name;
+  return <fieldset>
+    <legend>Text style</legend>
+    <div className="ink-head first"><span>Font</span><em>{(letteringFonts.find(({ id }) => id === design.font) || letteringFonts[0]).name}</em></div>
+    <div className="font-grid" role="group" aria-label="Font">
+      {letteringFonts.map(({ id, name, family, style, weight }) => <button key={id} type="button" className="font-chip" aria-pressed={design.font === id} onClick={() => update({ font: id })}>
+        <span style={{ fontFamily: family, fontStyle: style, fontWeight: weight }}>Aa</span><small>{name}</small>
+      </button>)}
+    </div>
+      <div className="ink-head"><span>Ink color</span><em>{inkName}</em></div>
+      <div className="swatch-row" role="group" aria-label="Ink color">
+        {inkColors.map(({ name, value }) => <button key={value} type="button" title={name} aria-label={name}
+          aria-pressed={design.ink.toLowerCase() === value.toLowerCase()}
+          className="ink-swatch" style={{ '--c': value }} onClick={() => update({ ink: value })} />)}
+        <label className="ink-swatch custom" title="Custom color" aria-label="Custom color">
+          <input type="color" value={design.ink} onChange={event => update({ ink: event.target.value })} />
+        </label>
+      </div>
+  </fieldset>;
+}
+
 function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize }) {
   function changeShape(shape) {
     if (shape === design.shape) return;
@@ -268,6 +302,7 @@ function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize })
         </button>)}
       </div>
     </fieldset>
+    {!design.artwork && <LetteringStyle design={design} update={update} />}
   </>;
 }
 
@@ -334,15 +369,6 @@ function ArtworkControls({ design, update }) {
       <legend>Sign lettering</legend>
       <label className="input-label">Main text<input value={design.title} maxLength={24} onChange={event => update({ title: event.target.value })} /></label>
       <label className="input-label">Small text<input value={design.caption} maxLength={30} onChange={event => update({ caption: event.target.value })} /></label>
-      <div className="ink-head"><span>Ink color</span><em>{(inkColors.find(c => c.value.toLowerCase() === design.ink.toLowerCase()) || { name: 'Custom' }).name}</em></div>
-      <div className="swatch-row" role="group" aria-label="Ink color">
-        {inkColors.map(({ name, value }) => <button key={value} type="button" title={name} aria-label={name}
-          aria-pressed={design.ink.toLowerCase() === value.toLowerCase()}
-          className="ink-swatch" style={{ '--c': value }} onClick={() => update({ ink: value })} />)}
-        <label className="ink-swatch custom" title="Custom color" aria-label="Custom color">
-          <input type="color" value={design.ink} onChange={event => update({ ink: event.target.value })} />
-        </label>
-      </div>
     </fieldset>}
   </>;
 }
@@ -721,7 +747,7 @@ function App() {
           </div>
           <div className="control-body">
             <h2 id="panel-title" ref={panelHeading} tabIndex={-1}>{['Build your lightbox', 'Add your artwork', 'Set the glow'][step]}</h2>
-            <p className="control-description">{['Choose a shape, size and frame finish.', 'Upload a logo or edit the sample lettering.', 'Tune the color and brightness of your sign.'][step]}</p>
+            <p className="control-description">{['Choose a shape, size, frame finish and text style.', 'Upload a logo or edit the sample lettering.', 'Tune the color and brightness of your sign.'][step]}</p>
             {step === 0 && <BuildControls design={design} update={update} sizeDraft={sizeDraft} setSizeDraft={setSizeDraft} invalidSize={invalidSize} />}
             {step === 1 && <ArtworkControls key={resetKey} design={design} update={update} />}
             {step === 2 && <LightingControls design={design} update={update} />}
