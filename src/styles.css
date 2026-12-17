@@ -407,3 +407,9 @@ dialog::backdrop { background: #1e1714bd; }
 }
 .sign-fit.hung::before { left: 24%; height: var(--chain-l); }
 .sign-fit.hung::after { right: 24%; height: var(--chain-r); }
+
+/* Mobile: let the background photo fill the preview (cropping the sides) instead of shrinking to fit */
+@media (max-width: 740px) {
+  .sign-area.with-photo { overflow: hidden; }
+  .with-photo .placement-plane { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max(100cqw, calc(100cqh * var(--photo-ratio))); }
+}
