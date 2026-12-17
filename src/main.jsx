@@ -67,7 +67,6 @@ function SignArtwork({ design }) {
 }
 
 const centered = { x: 50, y: 50 };
-const mainScene = getScene('storefront');
 
 function clampPlacement(value) {
   return Math.max(8, Math.min(92, value));
@@ -413,7 +412,7 @@ function SceneDialogContent({ scene, onImage, onStudio, onClose }) {
       <input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload} />
     </label>
     {error && <p className="error" role="alert">{error}</p>}
-    {scene && <button className="text-button remove" onClick={onStudio}><RotateCcw size={14} /> Back to storefront</button>}
+    {scene && <button className="text-button remove" onClick={onStudio}><RotateCcw size={14} /> Return to studio wall</button>}
   </div>;
 }
 
@@ -543,12 +542,15 @@ function DesignComparisonDialog({ dialog, open, onClose, reference, design, scen
   </dialog>;
 }
 
-function BackgroundPicker({ scene, custom, onPreset, onCustom }) {
-  const active = scene?.preset ? scene.id : 'custom';
-  const label = scene?.name || 'Your photo';
+function BackgroundPicker({ scene, custom, onStudio, onPreset, onCustom }) {
+  const active = scene ? (scene.preset ? scene.id : 'custom') : 'studio';
+  const label = scene ? scene.name || 'Your photo' : 'Studio brick';
   return <section className="bg-picker" aria-label="Preview background">
     <div className="bg-head"><span>Background</span><em>{label}</em></div>
     <div className="bg-row" role="group" aria-label="Choose a background">
+      <button type="button" className="bg-chip" aria-pressed={active === 'studio'} onClick={onStudio}>
+        <span className="bg-thumb studio" /><small>Studio</small>
+      </button>
       {scenes.map(({ id, name }) => <button key={id} type="button" className="bg-chip" aria-pressed={active === id} onClick={() => onPreset(id)}>
         <img className="bg-thumb" src={getScene(id).source} alt="" loading="lazy" draggable={false} /><small>{name}</small>
       </button>)}
@@ -595,11 +597,11 @@ function App() {
   const price = usePriceEstimate(design);
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState('night');
-  const [zoom, setZoom] = useState(mainScene.zoom);
+  const [zoom, setZoom] = useState(100);
   const [resetKey, setResetKey] = useState(0);
-  const [scene, setScene] = useState(mainScene);
+  const [scene, setScene] = useState(null);
   const [customScene, setCustomScene] = useState(null);
-  const [position, setPosition] = useState(mainScene.position);
+  const [position, setPosition] = useState(centered);
   const [sceneOpen, setSceneOpen] = useState(false);
   const [side, setSide] = useState(false);
   const [reference, setReference] = useState(null);
@@ -688,11 +690,11 @@ function App() {
     setStep(0);
     setMode('night');
     setSide(false);
-    setZoom(mainScene.zoom);
+    setZoom(100);
     setResetKey(key => key + 1);
-    setScene(mainScene);
+    setScene(null);
     setCustomScene(null);
-    setPosition(mainScene.position);
+    setPosition(centered);
     setEditorStatus('');
   }
 
@@ -707,7 +709,7 @@ function App() {
       <div className="workspace">
         <div className="preview-column">
           <Preview {...preview} previewRef={stage} onExpand={() => expanded.current.showModal()} />
-          <BackgroundPicker scene={scene} custom={customScene} onPreset={id => showScene(getScene(id))} onCustom={openCustom} />
+          <BackgroundPicker scene={scene} custom={customScene} onStudio={() => showScene(null)} onPreset={id => showScene(getScene(id))} onCustom={openCustom} />
           <section className="scene-bar" aria-label="On your wall">
             <span className="scene-icon">{scene ? <Move size={18} /> : <ImagePlus size={18} />}</span>
             <div className="scene-copy">
@@ -777,7 +779,7 @@ function App() {
     <dialog className="scene-dialog" ref={sceneDialog} aria-labelledby="scene-title"
       onClose={() => setSceneOpen(false)}
       onClick={event => { if (event.target === event.currentTarget) sceneDialog.current.close(); }}>
-      {sceneOpen && <SceneDialogContent scene={scene} onImage={changeScene} onStudio={() => { showScene(mainScene); sceneDialog.current.close(); }} onClose={() => sceneDialog.current.close()} />}
+      {sceneOpen && <SceneDialogContent scene={scene} onImage={changeScene} onStudio={() => changeScene(null)} onClose={() => sceneDialog.current.close()} />}
     </dialog>
     <dialog className="expanded-dialog" ref={expanded} aria-label="Expanded preview" onClick={event => { if (event.target === event.currentTarget) expanded.current.close(); }}>
       <Preview {...preview} maximized onExpand={() => expanded.current.close()} />
