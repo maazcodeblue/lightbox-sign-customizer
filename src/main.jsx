@@ -146,7 +146,8 @@ function PreviewPane({ design, night, zoom, scene, position, setPosition, label,
         onPointerMove={movable ? moveSign : undefined} onPointerUp={movable ? endDrag : undefined}
         onPointerCancel={movable ? endDrag : undefined} onLostPointerCapture={movable ? endDrag : undefined}>
         {scene && <img className="scene-photo" src={scene.source} alt="" draggable={false} />}
-        <div className="sign-fit" style={{
+        <div className={'sign-fit' + (scene?.hang ? ' hung' : '')} style={{
+          ...(scene?.hang && { '--chain-l': scene.hang.left + '%', '--chain-r': scene.hang.right + '%' }),
           '--ratio': ratio, '--width': width + 'cqw', '--height': height + 'cqh', '--zoom': zoom / 100,
           '--sign-x': position.x + '%', '--sign-y': position.y + '%',
         }} {...(movable && {
