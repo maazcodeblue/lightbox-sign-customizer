@@ -158,6 +158,14 @@ legend { width: 100%; padding: 0; margin-bottom: 8px; font-size: 13px; font-weig
 .input-label, .color-input { display: grid; gap: 4px; margin-top: 8px; color: var(--muted); font-size: 11px; font-weight: 700; }
 .input-label input { width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; color: var(--ink); font-size: 13px; }
 .color-input { display: flex; align-items: center; gap: 8px; }
+.ink-head { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.ink-head em { color: var(--accent); font-style: normal; letter-spacing: 0; text-transform: none; }
+.swatch-row { display: flex; flex-wrap: wrap; gap: 9px; }
+.ink-swatch { position: relative; width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid #fff; cursor: pointer; background: radial-gradient(circle at 32% 28%, #fff9 0, transparent 45%), var(--c); box-shadow: 0 0 0 1px var(--line), 0 3px 8px color-mix(in srgb, var(--c) 45%, transparent); transition: transform .15s, box-shadow .15s; }
+.ink-swatch:hover { transform: scale(1.14); }
+.ink-swatch[aria-pressed=true] { box-shadow: 0 0 0 2px var(--accent), 0 0 12px color-mix(in srgb, var(--c) 70%, transparent); transform: scale(1.1); }
+.ink-swatch.custom { --c: transparent; overflow: hidden; background: conic-gradient(#ff3b3b, #ffc83d, #3dff6a, #2de2c0, #3d63ff, #a855f7, #ff2bb8, #ff3b3b); box-shadow: 0 0 0 1px var(--line); }
+.ink-swatch.custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .color-input input { width: 28px; height: 25px; background: none; border: none; padding: 0; cursor: pointer; }
 .remove { margin-top: 8px; color: var(--accent); }
 .temperature-options .choice { display: flex; flex-direction: column; min-height: 85px; }

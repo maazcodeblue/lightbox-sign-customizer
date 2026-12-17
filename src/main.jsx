@@ -333,10 +333,25 @@ function ArtworkControls({ design, update }) {
       <legend>Sign lettering</legend>
       <label className="input-label">Main text<input value={design.title} maxLength={24} onChange={event => update({ title: event.target.value })} /></label>
       <label className="input-label">Small text<input value={design.caption} maxLength={30} onChange={event => update({ caption: event.target.value })} /></label>
-      <label className="color-input">Ink color<input type="color" value={design.ink} onChange={event => update({ ink: event.target.value })} /></label>
+      <div className="ink-head"><span>Ink color</span><em>{(inkColors.find(c => c.value.toLowerCase() === design.ink.toLowerCase()) || { name: 'Custom' }).name}</em></div>
+      <div className="swatch-row" role="group" aria-label="Ink color">
+        {inkColors.map(({ name, value }) => <button key={value} type="button" title={name} aria-label={name}
+          aria-pressed={design.ink.toLowerCase() === value.toLowerCase()}
+          className="ink-swatch" style={{ '--c': value }} onClick={() => update({ ink: value })} />)}
+        <label className="ink-swatch custom" title="Custom color" aria-label="Custom color">
+          <input type="color" value={design.ink} onChange={event => update({ ink: event.target.value })} />
+        </label>
+      </div>
     </fieldset>}
   </>;
 }
+
+const inkColors = [
+  { name: 'Hot Pink', value: '#ff2bb8' }, { name: 'Ice Blue', value: '#4fc3ff' }, { name: 'Red', value: '#ff3b3b' },
+  { name: 'Violet', value: '#a855f7' }, { name: 'Amber', value: '#ffc83d' }, { name: 'Green', value: '#3dff6a' },
+  { name: 'Teal', value: '#2de2c0' }, { name: 'Blue', value: '#3d63ff' }, { name: 'Orange', value: '#ff8a2b' },
+  { name: 'Warm White', value: '#ffe2b8' }, { name: 'White', value: '#f4f8ff' }, { name: 'Black', value: '#1a1a1a' }
+];
 
 function LightingControls({ design, update }) {
   return <>
