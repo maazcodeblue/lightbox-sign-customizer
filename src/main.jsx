@@ -374,6 +374,7 @@ function ArtworkControls({ design, update }) {
 }
 
 const inkColors = [
+  { name: 'Espresso', value: '#442c1f' },
   { name: 'Hot Pink', value: '#ff2bb8' }, { name: 'Ice Blue', value: '#4fc3ff' }, { name: 'Red', value: '#ff3b3b' },
   { name: 'Violet', value: '#a855f7' }, { name: 'Amber', value: '#ffc83d' }, { name: 'Green', value: '#3dff6a' },
   { name: 'Teal', value: '#2de2c0' }, { name: 'Blue', value: '#3d63ff' }, { name: 'Orange', value: '#ff8a2b' },
