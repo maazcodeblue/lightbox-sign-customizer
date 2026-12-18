@@ -8,6 +8,7 @@ import {
 import { dimensionLabel, fonts, initialDesign, lighting, loadDesign, materials, mounts, saveDesign, shapes, sizeLabel, types } from './catalog.js';
 import { backgrounds, decodedBackground, loadBackground } from './backgrounds.js';
 import { renderPreview } from './preview.js';
+import { formatPrice, getBladePrice } from './pricing.js';
 import './styles.css';
 
 const typeIcons = [PanelTop, Lightbulb, Flag, Layers3, Frame, Sparkles, Shapes, PenTool];
@@ -273,6 +274,7 @@ function Review({ design, update, typeName }) {
     ['Construction', typeName], ['Shape', shapeName], ['Face size', sizeLabel(design)],
     ['Depth', `${dimensionLabel(design.depth, design.units)} ${design.units}`], ['Material', design.material],
     ['Bracket', design.mount], ['Lighting', design.light], ['Back face', design.reverse],
+    ['Estimated price', formatPrice(getBladePrice(design))],
   ];
   function exportDetails() {
     const { width, height, depth, units, background, customBackground, placement, ...options } = design;
@@ -299,6 +301,32 @@ function Review({ design, update, typeName }) {
   </>;
 }
 
+function PricePopup({ cents }) {
+  const previous = useRef(null);
+  const [delta, setDelta] = useState(0);
+  const [pulse, setPulse] = useState(0);
+
+  useEffect(() => {
+    if (previous.current !== null && previous.current !== cents) {
+      setDelta((cents - previous.current) / 100);
+      setPulse(count => count + 1);
+    }
+    previous.current = cents;
+  }, [cents]);
+
+  useEffect(() => {
+    if (!delta) return;
+    const timer = setTimeout(() => setDelta(0), 2200);
+    return () => clearTimeout(timer);
+  }, [pulse, delta]);
+
+  return <div className="price-pop" role="status" aria-live="polite">
+    <span className="pop-label">Estimated price</span>
+    <strong key={pulse} className="pop-total">{formatPrice(cents)}</strong>
+    {delta !== 0 && <span key={'d' + pulse} className={'pop-delta ' + (delta > 0 ? 'up' : 'down')}>{delta > 0 ? '+' : '−'}${Math.abs(delta).toFixed(2)}</span>}
+  </div>;
+}
+
 function App() {
   const [design, setDesign] = useState(loadDesign);
   const [tab, setTab] = useState('Construction');
@@ -306,6 +334,7 @@ function App() {
   const [night, setNight] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(true);
+  const priceCents = getBladePrice(design);
   const canvas = useRef(null);
   const dialog = useRef(null);
   const panel = useRef(null);
@@ -431,6 +460,7 @@ function App() {
         </section>
       </div>
     </main>
+    <PricePopup cents={priceCents} />
     <dialog ref={dialog} className="reset-dialog">
       <form method="dialog">
         <button className="dismiss" aria-label="Close reset dialog"><X size={18} /></button>
