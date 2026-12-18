@@ -175,3 +175,30 @@ h1, h2, p { margin: 0; }
 }
 @keyframes pop { 0% { transform: scale(1.28); color: #ffc9a6; } 100% { transform: scale(1); } }
 @keyframes delta { 0% { opacity: 0; transform: translateY(8px); } 12%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* Mobile: tighten the page so it isn't a long scroll */
+@media (max-width: 730px) {
+  .header-inner { min-height: 52px; }
+  .reset { padding: 8px 10px; font-size: 12px; }
+  .intro { padding: 14px 0 12px; flex-direction: row; align-items: center; gap: 10px; }
+  .intro h1 { font-size: 34px; }
+  .intro p { display: none; }
+  .download { min-height: 38px; padding-inline: 11px; font-size: 12px; }
+  .workspace { gap: 10px; }
+  .shell { padding-bottom: 20px; }
+  .preview-header { min-height: 42px; padding-block: 5px; flex-wrap: nowrap; }
+  .preview-footer { flex-wrap: nowrap; min-height: 42px; }
+  .preview-meta { display: none; }
+  .background-picker { padding: 8px 10px; }
+  .background-heading { margin-bottom: 4px; }
+  .background-options { display: flex; overflow-x: auto; gap: 6px; padding-bottom: 2px; scrollbar-width: thin; }
+  .background-option { flex: 0 0 74px; padding: 3px; }
+  .tabs button { min-height: 46px; }
+  .form-section { padding: 13px 0; gap: 10px; }
+  .form-section h2 { font-size: 16px; }
+  .type-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  .type-card { flex-direction: column; justify-content: center; text-align: center; gap: 3px; min-height: 58px; padding: 6px 2px; }
+  .type-card small, .card-check { display: none; }
+  .type-card[aria-pressed=true] strong { padding-right: 0; }
+  .next { margin-top: 12px; }
+}
