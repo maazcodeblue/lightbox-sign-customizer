@@ -425,7 +425,7 @@ dialog::backdrop { background: #1e1714bd; }
 /* Custom-shaped lightbox: frame and face follow the traced logo outline */
 .lightbox.custom {
   padding: 0; border-radius: 0; background: none; box-shadow: none;
-  filter: drop-shadow(3px 5px 0 color-mix(in srgb, var(--frame), black 55%)) drop-shadow(8px 13px 14px #000b);
+  filter: drop-shadow(3px 5px 0 color-mix(in srgb, var(--frame), black 55%)) drop-shadow(6px 10px 8px #0009);
 }
 .night .lightbox.custom {
   filter: drop-shadow(3px 5px 0 color-mix(in srgb, var(--frame), black 55%))

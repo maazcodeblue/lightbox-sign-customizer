@@ -2,7 +2,9 @@
 // (from transparency, or by removing a plain background), grows it into a lit face
 // plus a frame ring, and returns three same-size images (art, face mask, frame mask).
 
-const maxWorkingSide = 640;
+// The outline is traced at this size; the artwork itself is rendered from the original image at up to maxArtSide.
+const maxWorkingSide = 1100;
+const maxArtSide = 2600;
 
 function colorDistance(data, a, b) {
   return Math.hypot(data[a] - data[b], data[a + 1] - data[b + 1], data[a + 2] - data[b + 2]);
@@ -49,7 +51,7 @@ export function detectForeground(data, width, height) {
   for (let i = 0; i < total; i++) if (!background[i]) { fg[i] = 1; count++; }
   // Nothing left, or the "background" swallowed almost everything: not a usable logo outline.
   if (count < total * 0.002) return { fg: new Uint8Array(total).fill(1), mode: 'rectangle' };
-  return { fg, mode: 'background' };
+  return { fg, mode: 'background', key };
 }
 
 // Distance (in pixels, chamfer 3-4 approximation) from every pixel to the nearest foreground pixel.
@@ -163,7 +165,7 @@ function softAlpha(mask, width, height, radius) {
 
 // Pure core: RGBA pixels in, silhouette layers out (all `width x height`, already padded).
 export function buildCutout(data, width, height) {
-  const { fg, mode } = detectForeground(data, width, height);
+  const { fg, mode, key } = detectForeground(data, width, height);
 
   let minX = width, minY = height, maxX = -1, maxY = -1;
   for (let y = 0; y < height; y++) {
@@ -186,12 +188,10 @@ export function buildCutout(data, width, height) {
   const outW = logoW + pad * 2;
   const outH = logoH + pad * 2;
   const placed = new Uint8Array(outW * outH);
-  const source = new Int32Array(outW * outH).fill(-1);
   for (let y = 0; y < logoH; y++) {
     for (let x = 0; x < logoW; x++) {
       const from = (minY + y) * width + minX + x;
       const to = (y + pad) * outW + x + pad;
-      source[to] = from;
       placed[to] = fg[from];
     }
   }
@@ -221,29 +221,19 @@ export function buildCutout(data, width, height) {
     mask = mask.map((_, i) => (label[i] === main ? 1 : 0));
 
     const frameMask = fillHoles(Uint8Array.from(dist, d => (d <= radius + frameWidth ? 1 : 0)), outW, outH);
-    return finish(data, source, mask, frameMask, outW, outH, mode, faceMargin, fg);
+    return finish(mask, frameMask, outW, outH, mode, faceMargin, { key, pad, logo: { x: minX, y: minY, width: logoW, height: logoH } });
   }
 
   const rectFrame = new Uint8Array(outW * outH);
   const inset = pad - faceMargin - frameWidth;
   for (let y = inset; y < outH - inset; y++) for (let x = inset; x < outW - inset; x++) rectFrame[y * outW + x] = 1;
-  return finish(data, source, mask, rectFrame, outW, outH, mode, faceMargin, fg);
+  return finish(mask, rectFrame, outW, outH, mode, faceMargin, { key, pad, logo: { x: minX, y: minY, width: logoW, height: logoH } });
 }
 
-function finish(data, source, faceMask, frameMask, outW, outH, mode, faceMargin, fg) {
-  const rounding = Math.max(1, Math.round(faceMargin * 0.5));
+function finish(faceMask, frameMask, outW, outH, mode, faceMargin, extra) {
+  const rounding = Math.max(1, Math.round(faceMargin * 0.4));
   const face = softAlpha(faceMask, outW, outH, rounding);
   const frame = softAlpha(frameMask, outW, outH, rounding);
-
-  // Logo pixels on the lit face; detected background becomes transparent so the logo looks printed on it.
-  const art = new Uint8ClampedArray(outW * outH * 4);
-  const original = mode === "background" ? fg : null;
-  for (let i = 0; i < source.length; i++) {
-    const from = source[i];
-    if (from < 0) continue;
-    art.set(data.subarray(from * 4, from * 4 + 4), i * 4);
-    if (original && !original[from]) art[i * 4 + 3] = 0;
-  }
 
   let faceArea = 0, frameArea = 0;
   for (let i = 0; i < face.length; i++) { faceArea += face[i]; frameArea += frame[i]; }
@@ -255,32 +245,22 @@ function finish(data, source, faceMask, frameMask, outW, outH, mode, faceMargin,
     minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
   }
   const box = { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
-  const crop = (src, channels) => {
-    const out = new Uint8ClampedArray(box.width * box.height * channels);
+  const crop = src => {
+    const out = new Uint8ClampedArray(box.width * box.height);
     for (let y = 0; y < box.height; y++) {
-      const from = ((y + box.y) * outW + box.x) * channels;
-      out.set(src.subarray(from, from + box.width * channels), y * box.width * channels);
+      const from = (y + box.y) * outW + box.x;
+      out.set(src.subarray(from, from + box.width), y * box.width);
     }
     return out;
   };
 
-  // Tight crop of just the logo (background removed) for standard and double-sided faces.
-  let lx0 = outW, ly0 = outH, lx1 = -1, ly1 = -1;
-  for (let y = 0; y < outH; y++) for (let x = 0; x < outW; x++) {
-    if (art[(y * outW + x) * 4 + 3] < 12) continue;
-    lx0 = Math.min(lx0, x); lx1 = Math.max(lx1, x); ly0 = Math.min(ly0, y); ly1 = Math.max(ly1, y);
-  }
-  const logoBox = { x: lx0, y: ly0, width: lx1 - lx0 + 1, height: ly1 - ly0 + 1 };
-  const logo = new Uint8ClampedArray(logoBox.width * logoBox.height * 4);
-  for (let y = 0; y < logoBox.height; y++) {
-    const from = ((y + logoBox.y) * outW + logoBox.x) * 4;
-    logo.set(art.subarray(from, from + logoBox.width * 4), y * logoBox.width * 4);
-  }
-
   return {
     mode, width: box.width, height: box.height,
-    logo, logoWidth: logoBox.width, logoHeight: logoBox.height,
-    art: crop(art, 4), face: crop(face, 1), frame: crop(frame, 1),
+    face: crop(face), frame: crop(frame),
+    // Where the logo sits inside the cropped box, and where it comes from in the traced image (both in working pixels).
+    logoRect: { x: extra.pad - box.x, y: extra.pad - box.y, width: extra.logo.width, height: extra.logo.height },
+    logoSource: extra.logo,
+    key: extra.key || null,
     // Share of the bounding box covered by the lightbox, used for pricing.
     fill: Math.min(1, frameArea / 255 / (box.width * box.height)),
     faceArea: faceArea / 255,
@@ -308,6 +288,20 @@ function maskToDataUrl(alpha, width, height) {
   return canvas.toDataURL('image/png');
 }
 
+// Makes the plain background colour transparent with a soft edge, at full resolution, so lettering stays crisp.
+function keyOutBackground(context, width, height, key) {
+  const image = context.getImageData(0, 0, width, height);
+  const { data } = image;
+  const low = 24;
+  const high = 70;
+  for (let i = 0; i < data.length; i += 4) {
+    const distance = Math.hypot(data[i] - key[0], data[i + 1] - key[1], data[i + 2] - key[2]);
+    if (distance >= high) continue;
+    data[i + 3] = distance <= low ? 0 : Math.round(data[i + 3] * (distance - low) / (high - low));
+  }
+  context.putImageData(image, 0, 0);
+}
+
 export async function traceLogo(source) {
   const image = new Image();
   image.src = source;
@@ -322,19 +316,33 @@ export async function traceLogo(source) {
   const { data } = context.getImageData(0, 0, width, height);
 
   const result = buildCutout(data, width, height);
-  const artCanvas = canvasFor(result.width, result.height);
-  artCanvas.getContext('2d').putImageData(new ImageData(result.art, result.width, result.height), 0, 0);
 
-  const logoCanvas = canvasFor(result.logoWidth, result.logoHeight);
-  logoCanvas.getContext('2d').putImageData(new ImageData(result.logo, result.logoWidth, result.logoHeight), 0, 0);
+  // Render the artwork from the original image, as sharp as the upload allows.
+  const sourcePerWork = image.naturalWidth / width;
+  const artScale = Math.max(1, Math.min(sourcePerWork, maxArtSide / Math.max(result.width, result.height)));
+  const artCanvas = canvasFor(Math.round(result.width * artScale), Math.round(result.height * artScale));
+  const artContext = artCanvas.getContext('2d', { willReadFrequently: true });
+  artContext.imageSmoothingQuality = 'high';
+  const { logoRect: place, logoSource: from } = result;
+  artContext.drawImage(
+    image, from.x * sourcePerWork, from.y * sourcePerWork, from.width * sourcePerWork, from.height * sourcePerWork,
+    place.x * artScale, place.y * artScale, place.width * artScale, place.height * artScale,
+  );
+  if (result.mode === 'background' && result.key) keyOutBackground(artContext, artCanvas.width, artCanvas.height, result.key);
+
+  const logoCanvas = canvasFor(Math.round(place.width * artScale), Math.round(place.height * artScale));
+  logoCanvas.getContext('2d').drawImage(
+    artCanvas, place.x * artScale, place.y * artScale, place.width * artScale, place.height * artScale,
+    0, 0, logoCanvas.width, logoCanvas.height,
+  );
 
   return {
     source,
     mode: result.mode,
-    logo: logoCanvas.toDataURL('image/png'),
     ratio: result.width / result.height,
     fill: Number(result.fill.toFixed(3)),
     art: artCanvas.toDataURL('image/png'),
+    logo: logoCanvas.toDataURL('image/png'),
     face: maskToDataUrl(result.face, result.width, result.height),
     frame: maskToDataUrl(result.frame, result.width, result.height),
   };
