@@ -1,3 +1,5 @@
+import { activeCutout } from './logo-shape.js';
+
 function readTheme(preview) {
   const styles = getComputedStyle(preview);
   return {
@@ -119,7 +121,65 @@ function paintSun(context, box) {
   context.restore();
 }
 
-function paintSign(context, mockup, design, finish, light, artwork, night) {
+// Draws the traced-outline body: frame ring, then the lit face, each cut by its mask.
+function paintCutoutBody(context, mockup, design, finish, light, artwork, night, masks) {
+  const { frame } = mockup;
+  const w = masks.frame.naturalWidth;
+  const h = masks.frame.naturalHeight;
+  const layer = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    return [canvas, canvas.getContext('2d')];
+  };
+
+  const [frameCanvas, frameContext] = layer();
+  frameContext.fillStyle = finish.color;
+  frameContext.fillRect(0, 0, w, h);
+  const metal = frameContext.createLinearGradient(0, 0, w, h);
+  metal.addColorStop(0, '#ffffff60');
+  metal.addColorStop(.34, '#ffffff00');
+  metal.addColorStop(1, '#0008');
+  frameContext.fillStyle = metal;
+  frameContext.fillRect(0, 0, w, h);
+  frameContext.globalCompositeOperation = 'destination-in';
+  frameContext.drawImage(masks.frame, 0, 0);
+
+  const k = context.getTransform().a;
+  const depth = Math.min(frame.width, frame.height) * .03;
+  context.save();
+  context.shadowColor = '#000b';
+  context.shadowBlur = 16 * k;
+  context.shadowOffsetX = 8 * k;
+  context.shadowOffsetY = 13 * k;
+  context.filter = 'brightness(.45)';
+  context.drawImage(frameCanvas, frame.x + depth * .6, frame.y + depth, frame.width, frame.height);
+  context.restore();
+  context.drawImage(frameCanvas, frame.x, frame.y, frame.width, frame.height);
+
+  const [faceCanvas, faceContext] = layer();
+  faceContext.fillStyle = night ? acrylicColor(light.face, design.brightness / 100) : '#ded2ba';
+  faceContext.fillRect(0, 0, w, h);
+  if (artwork) faceContext.drawImage(artwork, 0, 0, w, h);
+  const sheen = faceContext.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * .68);
+  sheen.addColorStop(0, '#ffffef24');
+  sheen.addColorStop(.6, '#ffffef00');
+  sheen.addColorStop(1, '#7e401035');
+  faceContext.fillStyle = sheen;
+  faceContext.fillRect(0, 0, w, h);
+  faceContext.globalCompositeOperation = 'destination-in';
+  faceContext.drawImage(masks.face, 0, 0);
+
+  context.save();
+  if (night) {
+    context.shadowColor = 'rgba(' + light.glow + ',' + design.brightness / 100 * .55 + ')';
+    context.shadowBlur = 36 * k;
+  }
+  context.drawImage(faceCanvas, frame.x, frame.y, frame.width, frame.height);
+  context.restore();
+}
+
+function paintSign(context, mockup, design, finish, light, artwork, night, masks) {
   const { frame, face } = mockup;
   const { shape, brightness } = design;
   const depth = Math.min(frame.width, frame.height) * .046;
@@ -134,6 +194,11 @@ function paintSign(context, mockup, design, finish, light, artwork, night) {
     glow.addColorStop(1, 'rgba(' + light.glow + ',0)');
     context.fillStyle = glow;
     context.fillRect(0, 0, mockup.width, mockup.height);
+  }
+
+  if (masks) {
+    paintCutoutBody(context, mockup, design, finish, light, artwork, night, masks);
+    return;
   }
 
   signPath(context, frame, shape, depth);
@@ -187,7 +252,7 @@ function paintSign(context, mockup, design, finish, light, artwork, night) {
 
 function paintPanel(context, panel, mockup, assets, options) {
   const { x, y, width, height } = panel;
-  const { brick, photo, artwork } = assets;
+  const { brick, photo, artwork, masks } = assets;
   const { design, finish, light, night, bodyFont } = options;
 
   context.save();
@@ -220,7 +285,7 @@ function paintPanel(context, panel, mockup, assets, options) {
     context.fillRect(0, 0, mockup.width, mockup.height);
   }
 
-  paintSign(context, mockup, design, finish, light, artwork, night);
+  paintSign(context, mockup, design, finish, light, artwork, night, masks);
   context.restore();
 
   context.fillStyle = '#181310e8';
@@ -238,11 +303,15 @@ export async function createMockupPng(preview, { design, finish, light, night, c
   await document.fonts.ready;
   const theme = readTheme(preview);
   const mockup = capturePreview(preview);
-  const [brick, photo, artwork] = await Promise.all([
+  const cutout = activeCutout(design);
+  const [brick, photo, artwork, face, frame] = await Promise.all([
     loadImage(import.meta.env.BASE_URL + 'brick-wall.jpg'),
     mockup.photo && loadImage(mockup.photo.source),
     mockup.artwork && loadImage(mockup.artwork.source),
+    cutout && loadImage(cutout.face),
+    cutout && loadImage(cutout.frame),
   ]);
+  const masks = cutout && { face, frame };
 
   const canvas = document.createElement('canvas');
   const modes = comparison ? [false, true] : [night];
@@ -261,7 +330,7 @@ export async function createMockupPng(preview, { design, finish, light, night, c
   context.fillRect(0, 0, canvas.width, canvas.height);
 
   for (const [index, isNight] of modes.entries()) {
-    paintPanel(context, { x: padding + index * (width + gap), y: top, width, height }, mockup, { brick, photo, artwork }, {
+    paintPanel(context, { x: padding + index * (width + gap), y: top, width, height }, mockup, { brick, photo, artwork, masks }, {
       design, finish, light, night: isNight, bodyFont: theme.bodyFont,
     });
   }

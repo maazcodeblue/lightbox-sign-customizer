@@ -1,15 +1,22 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDownToLine, ArrowLeft, ArrowRight, Check, Circle, Columns2, ImagePlus, Maximize,
-  Minus, Moon, Move, PanelRight, Plus, RectangleHorizontal, RotateCcw, Save, Square, Sun, X,
+  ArrowDownToLine, ArrowLeft, ArrowRight, Check, Circle, Columns2, FlipHorizontal2, ImagePlus, Layers, Maximize,
+  Minus, Moon, Move, PanelRight, Plus, RectangleHorizontal, RotateCcw, Save, Shapes, Square, Sun, X,
 } from 'lucide-react';
 import { createMockupPng } from './mockup-export.js';
 import { readDesignDraft, writeDesignDraft } from './design-draft.js';
 import { getLightboxPrice } from './pricing.js';
 import { scenes, getScene } from './scenes.js';
-import { presetDimensions, presetWidths, readCustomDimensions, validDimension } from './dimensions.js';
+import { customShapeDimensions, presetDimensions, presetWidths, readCustomDimensions, readCustomLongest, validDimension } from './dimensions.js';
+import { activeCutout, traceLogo } from './logo-shape.js';
 import './styles.css';
+
+const lightboxTypes = [
+  { id: 'standard', name: 'Standard', note: 'Single sided', icon: Square },
+  { id: 'custom', name: 'Custom shaped', note: 'Cut to your logo', icon: Shapes },
+  { id: 'double', name: 'Double sided', note: 'Lit on both faces', icon: Layers },
+];
 
 const shapes = [
   { id: 'round', name: 'Round', icon: Circle },
@@ -40,10 +47,11 @@ const letteringFonts = [
   { id: 'modern', name: 'Modern', family: "'Montserrat', 'Archivo', sans-serif", style: 'normal', weight: 700 },
 ];
 
-const steps = ['Build', 'Artwork', 'Lighting'];
+const steps = ['Build', 'Artwork'];
 const initialDesign = {
-  shape: 'round', width: 24, height: 24, finish: 'black',
-  artwork: null, artworkName: '', artworkFit: 'contain',
+  type: 'standard', shape: 'round', width: 24, height: 24, finish: 'black',
+  artwork: null, artworkName: '', artworkFit: 'contain', cutout: null,
+  backMode: 'same', backArtwork: null, backArtworkName: '',
   title: 'Daybreak', caption: 'COFFEE COMPANY', ink: '#442c1f', font: 'classic',
   kelvin: 2700, brightness: 85,
 };
@@ -52,9 +60,31 @@ function Choice({ selected, children, className = '', ...props }) {
   return <button type="button" className={'choice ' + className} aria-pressed={selected} {...props}>{children}</button>;
 }
 
-function SignArtwork({ design }) {
-  if (design.artwork) {
-    return <img className={'uploaded-art ' + design.artworkFit} src={design.artwork} alt="Uploaded sign artwork" />;
+const isRound = design => design.type !== 'custom' && design.shape === 'round';
+
+function typeLabel(design) {
+  const shape = shapes.find(({ id }) => id === design.shape).name;
+  if (design.type === 'custom') return 'Custom shaped';
+  return design.type === 'double' ? 'Double sided / ' + shape : shape;
+}
+
+// Longest-side presets work for every type; custom signs derive the short side from the logo.
+function sizeFor(design, longest) {
+  if (design.type !== 'custom') return presetDimensions(design.shape, longest);
+  const cutout = activeCutout(design);
+  return cutout ? customShapeDimensions(longest, cutout.ratio) : presetDimensions('rectangle', longest);
+}
+
+function readSizeDraft(design, draft) {
+  return design.type === 'custom' ? readCustomLongest(draft, design.width / design.height) : readCustomDimensions(design.shape, draft);
+}
+
+function SignArtwork({ design, facing = 'front' }) {
+  const cutout = activeCutout(design);
+  const back = design.type === 'double' && facing === 'back' && design.backMode === 'custom' && design.backArtwork;
+  if (cutout) return <img className="uploaded-art cutout-art" src={cutout.art} alt="Logo cut to shape" />;
+  if (back || design.artwork) {
+    return <img className={'uploaded-art ' + design.artworkFit} src={back || design.artwork} alt={back ? 'Back side artwork' : 'Uploaded sign artwork'} />;
   }
 
   const font = letteringFonts.find(({ id }) => id === design.font) || letteringFonts[0];
@@ -74,14 +104,14 @@ function clampPlacement(value) {
 
 const cabinetDepth = 3;
 
-function SideProfile({ height, size, zoom }) {
+function SideProfile({ height, size, zoom, double }) {
   return <div className="side-stage" role="img" aria-label={'Side view showing an illustrative ' + cabinetDepth + ' inch cabinet depth'}>
     <div className="side-assembly" style={{
       '--cabinet-height': Math.min(74, 50 * size * zoom / 100) + 'cqh',
       '--depth-ratio': cabinetDepth / height,
     }}>
       <span className="side-wall" />
-      <span className="side-cabinet" />
+      <span className={'side-cabinet' + (double ? ' double' : '')} />
       <span className="side-wall-label">Wall</span>
       <span className="side-dimension">{cabinetDepth}{'\u2033'}</span>
     </div>
@@ -89,7 +119,7 @@ function SideProfile({ height, size, zoom }) {
   </div>;
 }
 
-function PreviewPane({ design, night, zoom, scene, position, setPosition, label, previewRef, side = false, comparisonSize }) {
+function PreviewPane({ design, night, zoom, scene, position, setPosition, label, previewRef, side = false, comparisonSize, facing = 'front' }) {
   const drag = useRef(null);
   const placementHelp = useId();
   const movable = Boolean(scene && setPosition && !side);
@@ -129,6 +159,7 @@ function PreviewPane({ design, night, zoom, scene, position, setPosition, label,
 
   const light = temperatures.find(({ kelvin }) => kelvin === design.kelvin);
   const finish = finishes.find(({ id }) => id === design.finish);
+  const cutout = activeCutout(design);
   const ratio = design.width / design.height;
   const size = Math.min(1.4, Math.sqrt(Math.max(design.width, design.height) / 24));
   const width = comparisonSize ? (scene ? 54 : 69) * design.width / comparisonSize : (scene ? 32 : 51) * size;
@@ -154,13 +185,15 @@ function PreviewPane({ design, night, zoom, scene, position, setPosition, label,
           tabIndex: 0, role: 'group', 'aria-label': 'Position lightbox', 'aria-describedby': placementHelp,
           onPointerDown: startDrag, onKeyDown: nudgeSign,
         })}>
-          <div className={'lightbox ' + design.shape}>
-            <div className="face"><SignArtwork design={design} /></div>
+          <div className={'lightbox ' + (cutout ? 'custom' : design.shape) + (design.type === 'double' ? ' double' : '')}
+            style={cutout ? { '--frame-mask': 'url(' + cutout.frame + ')', '--face-mask': 'url(' + cutout.face + ')' } : undefined}>
+            {cutout && <span className="cutout-frame" />}
+            <div className="face"><SignArtwork design={design} facing={facing} /></div>
           </div>
         </div>
       </div>
     </div>
-    {side && <SideProfile height={design.height} size={size} zoom={zoom} />}
+    {side && <SideProfile height={design.height} size={size} zoom={zoom} double={design.type === 'double'} />}
   </div>;
 }
 
@@ -170,13 +203,14 @@ const previewModes = [
   { id: 'compare', text: 'Compare', icon: Columns2 },
 ];
 
-function Preview({ design, mode, setMode, zoom, setZoom, scene, position, setPosition, side, setSide, onExpand, maximized, previewRef }) {
+function Preview({ design, mode, setMode, zoom, setZoom, scene, position, setPosition, side, setSide, facing, setFacing, onExpand, maximized, previewRef }) {
   const comparison = mode === 'compare';
   const light = temperatures.find(({ kelvin }) => kelvin === design.kelvin);
   const minZoom = scene ? 20 : 60;
   const maxZoom = scene ? 200 : 140;
-  const dimensions = design.shape === 'round' ? design.width + '\u2033 DIA' : formatDesignSize(design);
-  const pane = { design, zoom, scene, position, setPosition, side };
+  const dimensions = isRound(design) ? design.width + '\u2033 DIA' : formatDesignSize(design);
+  const pane = { design, zoom, scene, position, setPosition, side, facing };
+  const double = design.type === 'double';
 
   return <section className={'preview ' + mode} aria-label="Live lightbox preview">
     <div className="preview-top">
@@ -190,11 +224,14 @@ function Preview({ design, mode, setMode, zoom, setZoom, scene, position, setPos
       <PreviewPane key="primary" {...pane} night={mode !== 'day'} label={comparison ? 'Night' : undefined} previewRef={previewRef} />
     </div>
     <div className="preview-bottom">
-      <div className="preview-meta">{dimensions}<span />{light.kelvin}K {light.name}</div>
+      <div className="preview-meta">{dimensions}{double && !side && <><span />{facing === 'back' ? 'Back face' : 'Front face'}</>}</div>
       <div className="preview-actions">
         <button type="button" aria-label="Zoom out" disabled={zoom <= minZoom} onClick={() => setZoom(Math.max(minZoom, zoom - 10))}><Minus size={16} /></button>
         <button type="button" className="zoom-value" aria-label="Reset zoom" onClick={() => setZoom(100)}>{zoom}%</button>
         <button type="button" aria-label="Zoom in" disabled={zoom >= maxZoom} onClick={() => setZoom(Math.min(maxZoom, zoom + 10))}><Plus size={16} /></button>
+        {double && <button type="button" className="side-toggle" aria-label="Flip to other face" aria-pressed={facing === 'back'} title="Flip between front and back faces" onClick={() => setFacing(facing === 'back' ? 'front' : 'back')}>
+          <FlipHorizontal2 size={15} /> <span>{facing === 'back' ? 'Back' : 'Front'}</span>
+        </button>}
         <button type="button" className="side-toggle" aria-label="Side view" aria-pressed={side} title={side ? 'Show front view' : 'Show side view'} onClick={() => setSide(!side)}>
           <PanelRight size={15} /> <span>Side</span>
         </button>
@@ -210,7 +247,7 @@ function dimensionDraft({ width, height }) {
 
 function CustomSizeFields({ shape, draft, onChange, invalid }) {
   const linked = shape === 'square';
-  const fields = shape === 'round' ? [['width', 'Diameter']] : [['width', 'Width'], ['height', 'Height']];
+  const fields = shape === 'round' ? [['width', 'Diameter']] : shape === 'custom' ? [['width', 'Longest side']] : [['width', 'Width'], ['height', 'Height']];
   const description = invalid ? 'custom-size-error' : linked ? 'linked-dimensions' : undefined;
   return <>
     <div className="dimension-fields">
@@ -252,6 +289,19 @@ function LetteringStyle({ design, update }) {
 }
 
 function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize }) {
+  const custom = design.type === 'custom';
+  const longest = Math.max(design.width, design.height);
+
+  function changeType(type) {
+    if (type === design.type) return;
+    const next = { ...design, type };
+    const dimensions = type === 'custom' ? sizeFor(next, longest)
+      : design.type === 'custom' ? presetDimensions(design.shape, longest)
+      : { width: design.width, height: design.height };
+    if (sizeDraft) setSizeDraft(type === 'custom' ? { width: String(longest) } : dimensionDraft(dimensions));
+    update({ type, ...dimensions });
+  }
+
   function changeShape(shape) {
     if (shape === design.shape) return;
     const dimensions = sizeDraft
@@ -261,38 +311,47 @@ function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize })
     update({ shape, ...dimensions });
   }
 
-  function selectPreset(width) {
+  function selectPreset(size) {
     setSizeDraft(null);
-    update(presetDimensions(design.shape, width));
+    update(sizeFor(design, size));
   }
 
   function changeDimension(key, value) {
-    const draft = design.shape === 'rectangle' ? { ...sizeDraft, [key]: value } : { width: value, height: value };
+    const draft = custom ? { width: value } : design.shape === 'rectangle' ? { ...sizeDraft, [key]: value } : { width: value, height: value };
     setSizeDraft(draft);
-    const dimensions = readCustomDimensions(design.shape, draft);
+    const dimensions = readSizeDraft(design, draft);
     if (dimensions) update(dimensions);
   }
 
   return <>
     <fieldset>
+      <legend>Lightbox type</legend>
+      <div className="type-options">
+        {lightboxTypes.map(({ id, name, note, icon: Icon }) => <Choice key={id} selected={design.type === id} onClick={() => changeType(id)}>
+          <Icon size={22} strokeWidth={1.5} /> <strong>{name}</strong><small>{note}</small>
+        </Choice>)}
+      </div>
+      {custom && <p className="field-hint">{activeCutout(design) ? 'Cut to the outline of your logo.' : 'Upload your logo in the next step and we will cut the lightbox to its shape.'}</p>}
+    </fieldset>
+    {!custom && <fieldset>
       <legend>Shape</legend>
       <div className="shape-options">
         {shapes.map(({ id, name, icon: Icon }) => <Choice key={id} selected={design.shape === id} onClick={() => changeShape(id)}>
           <Icon size={23} strokeWidth={1.5} /> {name}
         </Choice>)}
       </div>
-    </fieldset>
+    </fieldset>}
     <fieldset>
-      <legend>Size <span className="unit-label">INCHES</span></legend>
+      <legend>{custom ? 'Longest side' : 'Size'} <span className="unit-label">INCHES</span></legend>
       <div className="size-options size-selector">
-        {presetWidths.map(size => <Choice key={size} selected={!sizeDraft && design.width === size} onClick={() => selectPreset(size)}>
+        {presetWidths.map(size => <Choice key={size} selected={!sizeDraft && longest === size} onClick={() => selectPreset(size)}>
           {size}{'\u2033'}
         </Choice>)}
         <Choice selected={Boolean(sizeDraft)} onClick={() => { if (!sizeDraft) setSizeDraft(dimensionDraft(design)); }}>Custom</Choice>
       </div>
       {sizeDraft
-        ? <CustomSizeFields shape={design.shape} draft={sizeDraft} onChange={changeDimension} invalid={invalidSize} />
-        : <p className="field-hint">{design.shape === 'round' ? 'Measured across the diameter.' : formatDesignSize(design)}</p>}
+        ? <CustomSizeFields shape={custom ? 'custom' : design.shape} draft={sizeDraft} onChange={changeDimension} invalid={invalidSize} />
+        : <p className="field-hint">{isRound(design) ? 'Measured across the diameter.' : formatDesignSize(design)}</p>}
     </fieldset>
     <fieldset>
       <legend>Frame finish</legend>
@@ -303,7 +362,7 @@ function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize })
         </button>)}
       </div>
     </fieldset>
-    {!design.artwork && <LetteringStyle design={design} update={update} />}
+    {!design.artwork && !custom && <LetteringStyle design={design} update={update} />}
   </>;
 }
 
@@ -346,27 +405,54 @@ function useImageUpload(onImage) {
   return { error, upload, cancel };
 }
 
-function ArtworkControls({ design, update }) {
-  const { error, upload, cancel } = useImageUpload(({ source, name }) => update({ artwork: source, artworkName: name }));
+function TraceStatus({ trace }) {
+  if (trace.state === 'working') return <p className="field-hint" role="status">Reading your logo and tracing its outline...</p>;
+  if (trace.state === 'error') return <p className="error" role="alert">We could not trace this logo. Try a PNG with a transparent background.</p>;
+  if (trace.note) return <p className="field-hint" role="status">{trace.note}</p>;
+  return null;
+}
+
+function ArtworkControls({ design, update, trace }) {
+  const custom = design.type === 'custom';
+  const { error, upload, cancel } = useImageUpload(({ source, name }) => update({ artwork: source, artworkName: name, cutout: null }));
+  const back = useImageUpload(({ source, name }) => update({ backArtwork: source, backArtworkName: name, backMode: 'custom' }));
 
   return <>
     <fieldset>
-      <legend>Upload artwork</legend>
+      <legend>{custom ? 'Upload your logo' : 'Upload artwork'}</legend>
       <label className="upload">
         <ImagePlus size={20} />
-        <span><strong>{design.artworkName || 'Choose an image'}</strong><small>PNG, JPG or WebP up to 8 MB</small></span>
+        <span><strong>{design.artworkName || (custom ? 'Choose your logo' : 'Choose an image')}</strong><small>{custom ? 'Best: PNG with transparent background, or a logo on a plain background' : 'PNG, JPG or WebP up to 8 MB'}</small></span>
         <input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload} />
       </label>
       {error && <p className="error" role="alert">{error}</p>}
+      {custom && <TraceStatus trace={trace} />}
     </fieldset>
-    {design.artwork ? <fieldset>
-      <legend>Image fit</legend>
+    {design.type === 'double' && <fieldset>
+      <legend>Back face</legend>
       <div className="size-options">
-        <Choice selected={design.artworkFit === 'contain'} onClick={() => update({ artworkFit: 'contain' })}>Fit</Choice>
-        <Choice selected={design.artworkFit === 'cover'} onClick={() => update({ artworkFit: 'cover' })}>Fill</Choice>
+        <Choice selected={design.backMode === 'same'} onClick={() => update({ backMode: 'same' })}>Same as front</Choice>
+        <Choice selected={design.backMode === 'custom'} onClick={() => update({ backMode: 'custom' })}>Different artwork</Choice>
       </div>
-      <button className="text-button remove" onClick={() => { cancel(); update({ artwork: null, artworkName: '' }); }}>Remove image</button>
-    </fieldset> : <fieldset>
+      {design.backMode === 'custom' && <>
+        <label className="upload back-upload">
+          <ImagePlus size={20} />
+          <span><strong>{design.backArtworkName || 'Choose back artwork'}</strong><small>PNG, JPG or WebP up to 8 MB</small></span>
+          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={back.upload} />
+        </label>
+        {back.error && <p className="error" role="alert">{back.error}</p>}
+      </>}
+    </fieldset>}
+    {design.artwork ? <fieldset>
+      {!custom && <>
+        <legend>Image fit</legend>
+        <div className="size-options">
+          <Choice selected={design.artworkFit === 'contain'} onClick={() => update({ artworkFit: 'contain' })}>Fit</Choice>
+          <Choice selected={design.artworkFit === 'cover'} onClick={() => update({ artworkFit: 'cover' })}>Fill</Choice>
+        </div>
+      </>}
+      <button className="text-button remove" onClick={() => { cancel(); update({ artwork: null, artworkName: '', cutout: null }); }}>Remove {custom ? 'logo' : 'image'}</button>
+    </fieldset> : custom ? null : <fieldset>
       <legend>Sign lettering</legend>
       <label className="input-label">Main text<input value={design.title} maxLength={24} onChange={event => update({ title: event.target.value })} /></label>
       <label className="input-label">Small text<input value={design.caption} maxLength={30} onChange={event => update({ caption: event.target.value })} /></label>
@@ -381,24 +467,6 @@ const inkColors = [
   { name: 'Teal', value: '#2de2c0' }, { name: 'Blue', value: '#3d63ff' }, { name: 'Orange', value: '#ff8a2b' },
   { name: 'Warm White', value: '#ffe2b8' }, { name: 'White', value: '#f4f8ff' }, { name: 'Black', value: '#1a1a1a' }
 ];
-
-function LightingControls({ design, update }) {
-  return <>
-    <fieldset>
-      <legend>Color temperature</legend>
-      <div className="temperature-options">
-        {temperatures.map(({ kelvin, name, face }) => <Choice key={kelvin} selected={design.kelvin === kelvin} onClick={() => update({ kelvin })}>
-          <i style={{ background: face }} /> <strong>{name}</strong><small>{kelvin}K</small>
-        </Choice>)}
-      </div>
-    </fieldset>
-    <fieldset>
-      <legend>Brightness <span className="range-value">{design.brightness}%</span></legend>
-      <input className="range" type="range" aria-label="Brightness" min="10" max="100" value={design.brightness} onChange={event => update({ brightness: Number(event.target.value) })} />
-      <div className="range-ends"><span>Low</span><span>High</span></div>
-    </fieldset>
-  </>;
-}
 
 function SceneDialogContent({ scene, onImage, onStudio, onClose }) {
   const { error, upload } = useImageUpload(onImage);
@@ -418,7 +486,7 @@ function SceneDialogContent({ scene, onImage, onStudio, onClose }) {
 }
 
 function formatDesignSize(design) {
-  return design.shape === 'round'
+  return isRound(design)
     ? design.width + '\u2033 diameter'
     : design.width + '\u2033 \u00d7 ' + design.height + '\u2033';
 }
@@ -437,7 +505,7 @@ function MockupDialog({ dialog, preview, design, mode }) {
     try {
       const png = await createMockupPng(preview.current, {
         design, night, comparison, sizeLabel: formatDesignSize(design),
-        shapeLabel: shapes.find(({ id }) => id === design.shape).name,
+        shapeLabel: typeLabel(design),
         finish: finishes.find(({ id }) => id === design.finish),
         light: temperatures.find(({ kelvin }) => kelvin === design.kelvin),
       });
@@ -490,12 +558,14 @@ function downloadFile(blob, filename) {
 }
 
 function downloadDesign(design) {
-  const blob = new Blob([JSON.stringify({ ...design, units: 'inches' }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ ...design, cutout: design.cutout && { mode: design.cutout.mode, ratio: design.cutout.ratio, fill: design.cutout.fill }, units: 'inches' }, null, 2)], { type: 'application/json' });
   downloadFile(blob, 'signmakerz-lightbox-design.json');
 }
 
-function usePriceEstimate({ shape, width, height, finish }) {
-  const selection = useMemo(() => ({ shape, width, height, finish }), [shape, width, height, finish]);
+function usePriceEstimate(design) {
+  const { type, shape, width, height, finish } = design;
+  const fill = activeCutout(design)?.fill ?? 1;
+  const selection = useMemo(() => ({ type, shape, width, height, finish, fill }), [type, shape, width, height, finish, fill]);
   const [quote, setQuote] = useState(null);
 
   useEffect(() => {
@@ -516,13 +586,12 @@ function usePriceEstimate({ shape, width, height, finish }) {
 
 function DesignComparisonCard({ design, title, scene, position, night, comparisonSize }) {
   const price = usePriceEstimate(design);
-  const shape = shapes.find(({ id }) => id === design.shape);
   const finish = finishes.find(({ id }) => id === design.finish);
 
   return <section className="design-compare-card" aria-label={title}>
     <div className="compare-card-title"><h3>{title}</h3><span role="status">{price}</span></div>
     <PreviewPane design={design} scene={scene} position={position} night={night} zoom={100} comparisonSize={comparisonSize} />
-    <p>{shape.name} / {formatDesignSize(design)} / {finish.name}</p>
+    <p>{typeLabel(design)} / {formatDesignSize(design)} / {finish.name}</p>
   </section>;
 }
 
@@ -594,7 +663,11 @@ function PricePopup({ price, invalid }) {
 function App() {
   const [design, setDesign] = useState(initialDesign);
   const [sizeDraft, setSizeDraft] = useState(null);
-  const invalidSize = Boolean(sizeDraft && !readCustomDimensions(design.shape, sizeDraft));
+  const invalidSize = Boolean(sizeDraft && !readSizeDraft(design, sizeDraft));
+  const [trace, setTrace] = useState({ state: 'idle', note: '' });
+  const [facing, setFacing] = useState('front');
+  const latest = useRef(design);
+  latest.current = design;
   const price = usePriceEstimate(design);
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState('night');
@@ -618,7 +691,27 @@ function App() {
   const review = useRef(null);
   const panelHeading = useRef(null);
   const update = changes => setDesign(current => ({ ...current, ...changes }));
-  const preview = { design, mode, setMode, zoom, setZoom, scene, position, setPosition, side, setSide };
+  const preview = { design, mode, setMode, zoom, setZoom, scene, position, setPosition, side, setSide, facing, setFacing };
+
+  // Read the uploaded logo and trace its outline whenever a custom-shaped lightbox has a new logo.
+  useEffect(() => {
+    if (design.type !== 'custom' || !design.artwork || design.cutout?.source === design.artwork) return;
+    let active = true;
+    setTrace({ state: 'working', note: '' });
+    traceLogo(design.artwork).then(cutout => {
+      if (!active) return;
+      const current = latest.current;
+      if (current.artwork !== cutout.source) return;
+      const longest = Math.max(current.width, current.height);
+      setDesign(({ ...rest }) => ({ ...rest, cutout, ...customShapeDimensions(longest, cutout.ratio) }));
+      setSizeDraft(draft => draft && { width: String(longest) });
+      setTrace({
+        state: 'done',
+        note: cutout.mode === 'rectangle' ? 'No clear outline found, so the lightbox is a rounded rectangle. For a true cut-out, use a PNG with a transparent background.' : '',
+      });
+    }).catch(() => { if (active) setTrace({ state: 'error', note: '' }); });
+    return () => { active = false; };
+  }, [design.type, design.artwork, design.cutout]);
 
   useEffect(() => {
     let active = true;
@@ -648,7 +741,7 @@ function App() {
 
   function resumeDraft() {
     if (!savedDraft) return;
-    setDesign(savedDraft.design);
+    setDesign({ ...initialDesign, ...savedDraft.design });
     setSizeDraft(savedDraft.sizeDraft);
     setStep(savedDraft.step);
     setMode(savedDraft.mode);
@@ -688,6 +781,8 @@ function App() {
   function reset() {
     setDesign(initialDesign);
     setSizeDraft(null);
+    setTrace({ state: 'idle', note: '' });
+    setFacing('front');
     setStep(0);
     setMode('night');
     setSide(false);
@@ -744,15 +839,15 @@ function App() {
           {editorStatus && <p className="editor-status" role="status">{editorStatus}</p>}
         </div>
         <section className="controls" aria-labelledby="panel-title">
-          <div className="step-nav" aria-label="Design steps">
+          <div className="step-nav two" aria-label="Design steps">
             {steps.map((name, index) => <button key={name} aria-current={step === index ? 'step' : undefined} disabled={invalidSize && index !== 0} onClick={() => setStep(index)}><span>{index + 1}</span>{name}</button>)}
           </div>
           <div className="control-body">
-            <h2 id="panel-title" ref={panelHeading} tabIndex={-1}>{['Build your lightbox', 'Add your artwork', 'Set the glow'][step]}</h2>
-            <p className="control-description">{['Choose a shape, size, frame finish and text style.', 'Upload a logo or edit the sample lettering.', 'Tune the color and brightness of your sign.'][step]}</p>
+            <h2 id="panel-title" ref={panelHeading} tabIndex={-1}>{['Build your lightbox', 'Add your artwork'][step]}</h2>
+            <p className="control-description">{[design.type === 'custom' ? 'Choose a size and frame finish. Your logo sets the shape.' : 'Choose a type, shape, size and frame finish.',
+              design.type === 'custom' ? 'Upload your logo and we will cut the lightbox to its outline.' : 'Upload a logo or edit the sample lettering.'][step]}</p>
             {step === 0 && <BuildControls design={design} update={update} sizeDraft={sizeDraft} setSizeDraft={setSizeDraft} invalidSize={invalidSize} />}
-            {step === 1 && <ArtworkControls key={resetKey} design={design} update={update} />}
-            {step === 2 && <LightingControls design={design} update={update} />}
+            {step === 1 && <ArtworkControls key={resetKey} design={design} update={update} trace={trace} />}
           </div>
           <div className="control-footer">
             <div className="price-estimate">
@@ -764,8 +859,8 @@ function App() {
             </div>
             <div className="control-actions">
               {step > 0 && <button className="back" aria-label="Previous step" onClick={() => goToStep(step - 1)}><ArrowLeft size={18} /></button>}
-              <button className="primary" disabled={invalidSize} onClick={() => step < 2 ? goToStep(step + 1) : review.current.showModal()}>
-                {step < 2 ? 'Continue to ' + steps[step + 1].toLowerCase() : 'Review design'} <ArrowRight size={17} />
+              <button className="primary" disabled={invalidSize} onClick={() => step < 1 ? goToStep(step + 1) : review.current.showModal()}>
+                {step < 1 ? 'Continue to ' + steps[step + 1].toLowerCase() : 'Review design'} <ArrowRight size={17} />
               </button>
             </div>
           </div>
@@ -790,11 +885,10 @@ function App() {
         <button className="close" aria-label="Close design summary" onClick={() => review.current.close()}><X size={20} /></button>
         <h2 id="review-title">Your lightbox</h2>
         <dl>
-          <div><dt>Shape</dt><dd>{shapes.find(({ id }) => id === design.shape).name}</dd></div>
+          <div><dt>Type</dt><dd>{typeLabel(design)}</dd></div>
           <div><dt>Size</dt><dd>{formatDesignSize(design)}</dd></div>
           <div><dt>Frame</dt><dd>{finishes.find(({ id }) => id === design.finish).name}</dd></div>
           <div><dt>Artwork</dt><dd>{design.artworkName || design.title || design.caption || 'Blank'}</dd></div>
-          <div><dt>Lighting</dt><dd>{design.kelvin}K · {design.brightness}%</dd></div>
           <div><dt>Estimated price</dt><dd className="review-price">{price}</dd></div>
         </dl>
         <button className="primary" onClick={() => downloadDesign(design)}>Download specifications <ArrowDownToLine size={17} /></button>

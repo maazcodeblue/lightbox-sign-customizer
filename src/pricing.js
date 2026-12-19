@@ -12,6 +12,13 @@ const finishPriceCents = {
   bronze: 4000,
 };
 
+// Standard is a single-sided cabinet. Double sided adds a second lit face (+45% of the cabinet).
+// Custom shaped is cut to the logo outline: priced on the covered area plus a routing/setup charge.
+const doubleSidedMultiplier = 1.45;
+const customSetupCents = 7500;
+const customRateMultiplier = 1.2;
+const minimumBaseCents = 9900;
+
 function basePriceForArea(shape, area) {
   const bands = presetWidths.map(width => {
     const { height } = presetDimensions(shape, width);
@@ -21,17 +28,27 @@ function basePriceForArea(shape, area) {
   const upperIndex = next === -1 ? bands.length - 1 : Math.max(1, next);
   const [lower, upper] = [bands[upperIndex - 1], bands[upperIndex]];
   const cents = lower.cents + (area - lower.area) * (upper.cents - lower.cents) / (upper.area - lower.area);
-  return Math.round(cents / 100) * 100;
+  return Math.max(minimumBaseCents, Math.round(cents / 100) * 100);
 }
 
 // Replace this provider with the pricing API while keeping the amount in cents.
-export async function getLightboxPrice({ shape, width, height, finish }) {
+export async function getLightboxPrice({ type = 'standard', shape, width, height, finish, fill = 1 }) {
   const frame = finishPriceCents[finish];
-  if (!Object.hasOwn(basePriceCents, shape) || !Number.isInteger(frame) || !validDimensions(width, height)) {
+  if (!['standard', 'custom', 'double'].includes(type) || !Object.hasOwn(basePriceCents, shape)
+    || !Number.isInteger(frame) || !validDimensions(width, height) || !(fill > 0 && fill <= 1)) {
     throw new Error('Price unavailable for this configuration');
   }
 
-  const amountInCents = basePriceForArea(shape, width * height) + frame;
+  let base;
+  if (type === 'custom') {
+    // Custom bodies are priced like a rectangle covering only the lit area.
+    base = Math.round(basePriceForArea('rectangle', width * height * Math.max(.4, fill)) * customRateMultiplier / 100) * 100 + customSetupCents;
+  } else {
+    base = basePriceForArea(shape, width * height);
+    if (type === 'double') base = Math.round(base * doubleSidedMultiplier / 100) * 100;
+  }
+
+  const amountInCents = base + frame;
   if (!Number.isSafeInteger(amountInCents)) throw new Error('Price unavailable for this size');
 
   return { amountInCents, currency: 'USD' };

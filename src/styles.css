@@ -413,3 +413,41 @@ dialog::backdrop { background: #1e1714bd; }
   .sign-area.with-photo { overflow: hidden; }
   .with-photo .placement-plane { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max(100cqw, calc(100cqh * var(--photo-ratio))); }
 }
+
+/* Lightbox type picker */
+.type-options { display: grid; gap: 7px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.type-options .choice { flex-direction: column; min-height: 84px; gap: 3px; text-align: center; }
+.type-options .choice strong { font-size: 12px; }
+.type-options .choice small { font-size: 10px; font-weight: 500; color: var(--muted); }
+.step-nav.two { grid-template-columns: repeat(2, 1fr); }
+.back-upload { margin-top: 9px; }
+
+/* Custom-shaped lightbox: frame and face follow the traced logo outline */
+.lightbox.custom {
+  padding: 0; border-radius: 0; background: none; box-shadow: none;
+  filter: drop-shadow(3px 5px 0 color-mix(in srgb, var(--frame), black 55%)) drop-shadow(8px 13px 14px #000b);
+}
+.night .lightbox.custom {
+  filter: drop-shadow(3px 5px 0 color-mix(in srgb, var(--frame), black 55%))
+    drop-shadow(0 0 22px rgba(var(--glow), calc(.5 * var(--power)))) drop-shadow(0 0 70px rgba(var(--glow), calc(.3 * var(--power))));
+}
+.cutout-frame, .lightbox.custom .face {
+  position: absolute; inset: 0; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+}
+.cutout-frame {
+  background: linear-gradient(144deg, #ffffff60, transparent 28%, #0008 80%), var(--frame);
+  -webkit-mask-image: var(--frame-mask); mask-image: var(--frame-mask);
+}
+.lightbox.custom .face {
+  height: auto; border-radius: 0; box-shadow: none;
+  -webkit-mask-image: var(--face-mask); mask-image: var(--face-mask);
+}
+.night .lightbox.custom .face { box-shadow: none; }
+.uploaded-art.cutout-art { object-fit: fill; }
+
+/* Double sided: second lit face on the wall side of the side view */
+.side-cabinet.double::before {
+  content: ''; position: absolute; inset: 3px auto 3px 0; width: 24%; min-width: 2px;
+  border-radius: 3px 0 0 3px; background: #ded2ba;
+}
+.night .side-cabinet.double::before { background: var(--face); box-shadow: 0 0 21px rgba(var(--glow), calc(.7 * var(--power))); }
