@@ -31,7 +31,10 @@ export function detectForeground(data, width, height) {
   const tolerance = 46;
   const near = p => Math.hypot(data[p * 4] - key[0], data[p * 4 + 1] - key[1], data[p * 4 + 2] - key[2]) <= tolerance;
 
-  if (border.filter(near).length / border.length < 0.7) return { fg: new Uint8Array(total).fill(1), mode: 'rectangle' };
+  if (border.filter(near).length / border.length < 0.7) {
+    // Busy background (a photo, a gradient, a glow): pick out the ink instead of a background colour.
+    return detectInk(data, width, height) || { fg: new Uint8Array(total).fill(1), mode: 'rectangle' };
+  }
 
   const background = new Uint8Array(total);
   const stack = [];
@@ -52,6 +55,68 @@ export function detectForeground(data, width, height) {
   // Nothing left, or the "background" swallowed almost everything: not a usable logo outline.
   if (count < total * 0.002) return { fg: new Uint8Array(total).fill(1), mode: 'rectangle' };
   return { fg, mode: 'background', key };
+}
+
+function luminance(data, total) {
+  const lum = new Float32Array(total);
+  for (let i = 0; i < total; i++) lum[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+  return lum;
+}
+
+// Three-way brightness split (ink / background / highlight) so the ink threshold adapts to the image.
+function brightnessSplit(lum) {
+  const histogram = new Float64Array(256);
+  for (const value of lum) histogram[Math.min(255, Math.round(value))]++;
+  const quantile = share => {
+    let sum = 0;
+    for (let bin = 0; bin < 256; bin++) { sum += histogram[bin]; if (sum >= lum.length * share) return bin; }
+    return 255;
+  };
+  let centers = [quantile(0.05), quantile(0.5), quantile(0.95)];
+  for (let round = 0; round < 16; round++) {
+    const sums = [0, 0, 0];
+    const counts = [0, 0, 0];
+    for (let bin = 0; bin < 256; bin++) {
+      let best = 0;
+      for (let c = 1; c < 3; c++) if (Math.abs(bin - centers[c]) < Math.abs(bin - centers[best])) best = c;
+      sums[best] += bin * histogram[bin];
+      counts[best] += histogram[bin];
+    }
+    centers = centers.map((center, c) => (counts[c] ? sums[c] / counts[c] : center));
+  }
+  return { dark: (centers[0] + centers[1]) / 2, light: (centers[1] + centers[2]) / 2 };
+}
+
+// Whole pieces of ink that float inside the picture (not cropped by its edge): the logo, not the room around it.
+function inkPieces(mask, width, height) {
+  const { label, sizes } = components(mask, width, height);
+  const touchesEdge = new Uint8Array(sizes.length);
+  for (let x = 0; x < width; x++) { touchesEdge[label[x]] = 1; touchesEdge[label[(height - 1) * width + x]] = 1; }
+  for (let y = 0; y < height; y++) { touchesEdge[label[y * width]] = 1; touchesEdge[label[y * width + width - 1]] = 1; }
+  let largest = 0;
+  for (let id = 1; id < sizes.length; id++) if (!touchesEdge[id]) largest = Math.max(largest, sizes[id]);
+  if (!largest) return null;
+  const keep = id => id > 0 && !touchesEdge[id] && sizes[id] >= largest * 0.02;
+  const fg = new Uint8Array(mask.length);
+  let area = 0;
+  for (let i = 0; i < fg.length; i++) if (keep(label[i])) { fg[i] = 1; area++; }
+  return area >= mask.length * 0.003 && area <= mask.length * 0.6 ? fg : null;
+}
+
+function detectInk(data, width, height) {
+  const total = width * height;
+  const lum = luminance(data, total);
+  const split = brightnessSplit(lum);
+  for (const dark of [true, false]) {
+    const threshold = dark ? split.dark : split.light;
+    const fg = inkPieces(Uint8Array.from(lum, value => ((dark ? value < threshold : value > threshold) ? 1 : 0)), width, height);
+    if (!fg) continue;
+    // A little margin around the ink so its soft edges survive; the art is cut by brightness later.
+    const reach = distanceField(fg, width, height);
+    const region = Uint8Array.from(reach, d => (d <= 3 ? 1 : 0));
+    return { fg, mode: 'ink', ink: { dark, threshold, region } };
+  }
+  return null;
 }
 
 // Distance (in pixels, chamfer 3-4 approximation) from every pixel to the nearest foreground pixel.
@@ -165,7 +230,7 @@ function softAlpha(mask, width, height, radius) {
 
 // Pure core: RGBA pixels in, silhouette layers out (all `width x height`, already padded).
 export function buildCutout(data, width, height) {
-  const { fg, mode, key } = detectForeground(data, width, height);
+  const { fg, mode, key, ink } = detectForeground(data, width, height);
 
   let minX = width, minY = height, maxX = -1, maxY = -1;
   for (let y = 0; y < height; y++) {
@@ -221,13 +286,13 @@ export function buildCutout(data, width, height) {
     mask = mask.map((_, i) => (label[i] === main ? 1 : 0));
 
     const frameMask = fillHoles(Uint8Array.from(dist, d => (d <= radius + frameWidth ? 1 : 0)), outW, outH);
-    return finish(mask, frameMask, outW, outH, mode, faceMargin, { key, pad, logo: { x: minX, y: minY, width: logoW, height: logoH } });
+    return finish(mask, frameMask, outW, outH, mode, faceMargin, { key, ink, pad, logo: { x: minX, y: minY, width: logoW, height: logoH } });
   }
 
   const rectFrame = new Uint8Array(outW * outH);
   const inset = pad - faceMargin - frameWidth;
   for (let y = inset; y < outH - inset; y++) for (let x = inset; x < outW - inset; x++) rectFrame[y * outW + x] = 1;
-  return finish(mask, rectFrame, outW, outH, mode, faceMargin, { key, pad, logo: { x: minX, y: minY, width: logoW, height: logoH } });
+  return finish(mask, rectFrame, outW, outH, mode, faceMargin, { key, ink, pad, logo: { x: minX, y: minY, width: logoW, height: logoH } });
 }
 
 function finish(faceMask, frameMask, outW, outH, mode, faceMargin, extra) {
@@ -261,6 +326,7 @@ function finish(faceMask, frameMask, outW, outH, mode, faceMargin, extra) {
     logoRect: { x: extra.pad - box.x, y: extra.pad - box.y, width: extra.logo.width, height: extra.logo.height },
     logoSource: extra.logo,
     key: extra.key || null,
+    ink: extra.ink || null,
     // Share of the bounding box covered by the lightbox, used for pricing.
     fill: Math.min(1, frameArea / 255 / (box.width * box.height)),
     faceArea: faceArea / 255,
@@ -302,6 +368,36 @@ function keyOutBackground(context, width, height, key) {
   context.putImageData(image, 0, 0);
 }
 
+// Keeps only the ink: pixels near the logo that are dark (or light) enough become opaque, everything else
+// (wall, glow, hand) becomes transparent so the light shows through the lightbox face.
+function keepInk(context, canvas, ink, { image, place, from, artScale }) {
+  const region = canvasFor(image.width, image.height);
+  const regionContext = region.getContext('2d');
+  const regionData = regionContext.createImageData(image.width, image.height);
+  for (let i = 0; i < ink.region.length; i++) regionData.data[i * 4 + 3] = ink.region[i] ? 255 : 0;
+  regionContext.putImageData(regionData, 0, 0);
+
+  const image2 = context.getImageData(0, 0, canvas.width, canvas.height);
+  const { data } = image2;
+  const low = ink.threshold * 0.75;
+  const high = ink.threshold * 1.25;
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    const amount = ink.dark ? (high - lum) / (high - low) : (lum - low) / (high - low);
+    data[i + 3] = Math.round(data[i + 3] * Math.min(1, Math.max(0, amount)));
+  }
+  context.putImageData(image2, 0, 0);
+
+  const mask = canvasFor(canvas.width, canvas.height);
+  mask.getContext('2d').drawImage(
+    region, from.x, from.y, from.width, from.height,
+    place.x * artScale, place.y * artScale, place.width * artScale, place.height * artScale,
+  );
+  context.globalCompositeOperation = 'destination-in';
+  context.drawImage(mask, 0, 0);
+  context.globalCompositeOperation = 'source-over';
+}
+
 export async function traceLogo(source) {
   const image = new Image();
   image.src = source;
@@ -329,6 +425,7 @@ export async function traceLogo(source) {
     place.x * artScale, place.y * artScale, place.width * artScale, place.height * artScale,
   );
   if (result.mode === 'background' && result.key) keyOutBackground(artContext, artCanvas.width, artCanvas.height, result.key);
+  if (result.mode === 'ink') keepInk(artContext, artCanvas, result.ink, { image: { width, height }, place, from, artScale });
 
   const logoCanvas = canvasFor(Math.round(place.width * artScale), Math.round(place.height * artScale));
   logoCanvas.getContext('2d').drawImage(
