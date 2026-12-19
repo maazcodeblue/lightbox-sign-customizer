@@ -338,7 +338,6 @@ export async function createMockupPng(preview, { design, finish, light, night, c
   context.textAlign = 'left';
   const specs = [
     ['SHAPE & SIZE', shapeLabel + ' / ' + sizeLabel],
-    ['FRAME FINISH', finish.name],
     ['LED LIGHTING', light.kelvin + 'K ' + light.name + ' / ' + design.brightness + '% brightness'],
   ];
   const columnWidth = (canvas.width - padding * 2) / specs.length;

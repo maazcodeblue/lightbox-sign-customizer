@@ -47,9 +47,9 @@ const letteringFonts = [
   { id: 'modern', name: 'Modern', family: "'Montserrat', 'Archivo', sans-serif", style: 'normal', weight: 700 },
 ];
 
-const steps = ['Build', 'Artwork'];
+const steps = ['Build', 'Details'];
 const initialDesign = {
-  type: 'standard', shape: 'round', width: 24, height: 24, finish: 'black',
+  type: 'standard', shape: 'rectangle', width: 24, height: 16, finish: 'black',
   artwork: null, artworkName: '', artworkFit: 'contain', cutout: null,
   backMode: 'same', backArtwork: null, backArtworkName: '',
   title: 'Daybreak', caption: 'COFFEE COMPANY', ink: '#442c1f', font: 'classic',
@@ -288,7 +288,7 @@ function LetteringStyle({ design, update }) {
   </fieldset>;
 }
 
-function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize }) {
+function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize, trace }) {
   const custom = design.type === 'custom';
   const longest = Math.max(design.width, design.height);
 
@@ -331,8 +331,8 @@ function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize })
           <Icon size={22} strokeWidth={1.5} /> <strong>{name}</strong><small>{note}</small>
         </Choice>)}
       </div>
-      {custom && <p className="field-hint">{activeCutout(design) ? 'Cut to the outline of your logo.' : 'Upload your logo in the next step and we will cut the lightbox to its shape.'}</p>}
     </fieldset>
+    <LogoUpload design={design} update={update} trace={trace} />
     {!custom && <fieldset>
       <legend>Shape</legend>
       <div className="shape-options">
@@ -353,16 +353,6 @@ function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize })
         ? <CustomSizeFields shape={custom ? 'custom' : design.shape} draft={sizeDraft} onChange={changeDimension} invalid={invalidSize} />
         : <p className="field-hint">{isRound(design) ? 'Measured across the diameter.' : formatDesignSize(design)}</p>}
     </fieldset>
-    <fieldset>
-      <legend>Frame finish</legend>
-      <div className="finish-options">
-        {finishes.map(({ id, name, color }) => <button key={id} type="button" className="finish" aria-pressed={design.finish === id} onClick={() => update({ finish: id })}>
-          <span className="swatch" style={{ '--swatch': color }}>{design.finish === id && <Check size={13} />}</span>
-          {name}
-        </button>)}
-      </div>
-    </fieldset>
-    {!design.artwork && !custom && <LetteringStyle design={design} update={update} />}
   </>;
 }
 
@@ -412,22 +402,28 @@ function TraceStatus({ trace }) {
   return null;
 }
 
-function ArtworkControls({ design, update, trace }) {
+// Page 1: upload the logo. On a custom-shaped lightbox it is read and traced into the lightbox outline.
+function LogoUpload({ design, update, trace }) {
   const custom = design.type === 'custom';
   const { error, upload, cancel } = useImageUpload(({ source, name }) => update({ artwork: source, artworkName: name, cutout: null }));
+  return <fieldset>
+    <legend>{custom ? 'Upload your logo' : 'Upload artwork'}</legend>
+    <label className="upload">
+      <ImagePlus size={20} />
+      <span><strong>{design.artworkName || (custom ? 'Choose your logo' : 'Choose an image')}</strong><small>{custom ? 'Best: PNG with transparent background, or a logo on a plain background' : 'PNG, JPG or WebP up to 8 MB'}</small></span>
+      <input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload} />
+    </label>
+    {error && <p className="error" role="alert">{error}</p>}
+    {custom && <TraceStatus trace={trace} />}
+    {design.artwork && <button className="text-button remove" onClick={() => { cancel(); update({ artwork: null, artworkName: '', cutout: null }); }}>Remove {custom ? 'logo' : 'image'}</button>}
+  </fieldset>;
+}
+
+function ArtworkControls({ design, update }) {
+  const custom = design.type === 'custom';
   const back = useImageUpload(({ source, name }) => update({ backArtwork: source, backArtworkName: name, backMode: 'custom' }));
 
   return <>
-    <fieldset>
-      <legend>{custom ? 'Upload your logo' : 'Upload artwork'}</legend>
-      <label className="upload">
-        <ImagePlus size={20} />
-        <span><strong>{design.artworkName || (custom ? 'Choose your logo' : 'Choose an image')}</strong><small>{custom ? 'Best: PNG with transparent background, or a logo on a plain background' : 'PNG, JPG or WebP up to 8 MB'}</small></span>
-        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload} />
-      </label>
-      {error && <p className="error" role="alert">{error}</p>}
-      {custom && <TraceStatus trace={trace} />}
-    </fieldset>
     {design.type === 'double' && <fieldset>
       <legend>Back face</legend>
       <div className="size-options">
@@ -443,20 +439,22 @@ function ArtworkControls({ design, update, trace }) {
         {back.error && <p className="error" role="alert">{back.error}</p>}
       </>}
     </fieldset>}
-    {design.artwork ? <fieldset>
-      {!custom && <>
-        <legend>Image fit</legend>
-        <div className="size-options">
-          <Choice selected={design.artworkFit === 'contain'} onClick={() => update({ artworkFit: 'contain' })}>Fit</Choice>
-          <Choice selected={design.artworkFit === 'cover'} onClick={() => update({ artworkFit: 'cover' })}>Fill</Choice>
-        </div>
-      </>}
-      <button className="text-button remove" onClick={() => { cancel(); update({ artwork: null, artworkName: '', cutout: null }); }}>Remove {custom ? 'logo' : 'image'}</button>
-    </fieldset> : custom ? null : <fieldset>
-      <legend>Sign lettering</legend>
-      <label className="input-label">Main text<input value={design.title} maxLength={24} onChange={event => update({ title: event.target.value })} /></label>
-      <label className="input-label">Small text<input value={design.caption} maxLength={30} onChange={event => update({ caption: event.target.value })} /></label>
+    {design.artwork && !custom && <fieldset>
+      <legend>Image fit</legend>
+      <div className="size-options">
+        <Choice selected={design.artworkFit === 'contain'} onClick={() => update({ artworkFit: 'contain' })}>Fit</Choice>
+        <Choice selected={design.artworkFit === 'cover'} onClick={() => update({ artworkFit: 'cover' })}>Fill</Choice>
+      </div>
     </fieldset>}
+    {!design.artwork && <>
+      <fieldset>
+        <legend>Sign lettering</legend>
+        <label className="input-label">Main text<input value={design.title} maxLength={24} onChange={event => update({ title: event.target.value })} /></label>
+        <label className="input-label">Small text<input value={design.caption} maxLength={30} onChange={event => update({ caption: event.target.value })} /></label>
+      </fieldset>
+      <LetteringStyle design={design} update={update} />
+    </>}
+    {design.artwork && design.type !== 'double' && <p className="field-hint">{custom ? 'Your logo sets the shape of the lightbox.' : 'Your artwork is ready. Review your design when you are happy.'}</p>}
   </>;
 }
 
@@ -586,12 +584,11 @@ function usePriceEstimate(design) {
 
 function DesignComparisonCard({ design, title, scene, position, night, comparisonSize }) {
   const price = usePriceEstimate(design);
-  const finish = finishes.find(({ id }) => id === design.finish);
 
   return <section className="design-compare-card" aria-label={title}>
     <div className="compare-card-title"><h3>{title}</h3><span role="status">{price}</span></div>
     <PreviewPane design={design} scene={scene} position={position} night={night} zoom={100} comparisonSize={comparisonSize} />
-    <p>{typeLabel(design)} / {formatDesignSize(design)} / {finish.name}</p>
+    <p>{typeLabel(design)} / {formatDesignSize(design)}</p>
   </section>;
 }
 
@@ -843,11 +840,11 @@ function App() {
             {steps.map((name, index) => <button key={name} aria-current={step === index ? 'step' : undefined} disabled={invalidSize && index !== 0} onClick={() => setStep(index)}><span>{index + 1}</span>{name}</button>)}
           </div>
           <div className="control-body">
-            <h2 id="panel-title" ref={panelHeading} tabIndex={-1}>{['Build your lightbox', 'Add your artwork'][step]}</h2>
-            <p className="control-description">{[design.type === 'custom' ? 'Choose a size and frame finish. Your logo sets the shape.' : 'Choose a type, shape, size and frame finish.',
-              design.type === 'custom' ? 'Upload your logo and we will cut the lightbox to its outline.' : 'Upload a logo or edit the sample lettering.'][step]}</p>
-            {step === 0 && <BuildControls design={design} update={update} sizeDraft={sizeDraft} setSizeDraft={setSizeDraft} invalidSize={invalidSize} />}
-            {step === 1 && <ArtworkControls key={resetKey} design={design} update={update} trace={trace} />}
+            <h2 id="panel-title" ref={panelHeading} tabIndex={-1}>{['Build your lightbox', 'Finishing touches'][step]}</h2>
+            <p className="control-description">{[design.type === 'custom' ? 'Choose a type and size, then upload your logo. We cut the lightbox to its outline.' : 'Choose a type, shape and size, and upload your logo.',
+              'Edit the lettering, image fit and back face.'][step]}</p>
+            {step === 0 && <BuildControls design={design} update={update} sizeDraft={sizeDraft} setSizeDraft={setSizeDraft} invalidSize={invalidSize} trace={trace} />}
+            {step === 1 && <ArtworkControls key={resetKey} design={design} update={update} />}
           </div>
           <div className="control-footer">
             <div className="price-estimate">
@@ -887,7 +884,6 @@ function App() {
         <dl>
           <div><dt>Type</dt><dd>{typeLabel(design)}</dd></div>
           <div><dt>Size</dt><dd>{formatDesignSize(design)}</dd></div>
-          <div><dt>Frame</dt><dd>{finishes.find(({ id }) => id === design.finish).name}</dd></div>
           <div><dt>Artwork</dt><dd>{design.artworkName || design.title || design.caption || 'Blank'}</dd></div>
           <div><dt>Estimated price</dt><dd className="review-price">{price}</dd></div>
         </dl>
