@@ -358,3 +358,104 @@ export async function createMockupPng(preview, { design, finish, light, night, c
     blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png',
   ));
 }
+
+// Designer-style dimension drawing, learned from the studio's finished lightbox mockups:
+// flat mid-grey board, the logo face drawn to proportion, and arrowed width/height lines labelled in inches.
+function arrowLine(context, x1, y1, x2, y2, head) {
+  const angle = Math.atan2(y2 - y1, x2 - x1);
+  context.beginPath();
+  context.moveTo(x1, y1);
+  context.lineTo(x2, y2);
+  for (const [x, y, sign] of [[x1, y1, 1], [x2, y2, -1]]) {
+    for (const turn of [-.4, .4]) {
+      context.moveTo(x, y);
+      context.lineTo(x + Math.cos(angle + turn) * head * sign, y + Math.sin(angle + turn) * head * sign);
+    }
+  }
+  context.stroke();
+}
+
+function paintDimensioned(context, art, box, size, design, round, cutout, unit) {
+  const { x, y, width, height } = box;
+  const label = Math.round(size.width * 10) / 10 + ' in';
+  const heightLabel = Math.round(size.height * 10) / 10 + ' in';
+  const font = Math.max(14, unit * 1.1);
+  const gap = unit * 2.2;
+
+  context.save();
+  context.shadowColor = '#0004';
+  context.shadowBlur = unit;
+  context.shadowOffsetY = unit * .3;
+  context.beginPath();
+  if (round) context.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, 2 * Math.PI);
+  else context.roundRect(x, y, width, height, Math.min(width, height) * (design.shape === 'rectangle' ? .035 : .08));
+  if (!cutout) {
+    context.fillStyle = '#fff';
+    context.fill();
+    context.shadowColor = 'transparent';
+    context.clip();
+  }
+  if (art) {
+    if (cutout) context.drawImage(art, x, y, width, height);
+    else imageInBox(context, art, { x, y, width, height }, round || design.artworkFit === 'cover' ? 'cover' : 'contain');
+  }
+  context.restore();
+
+  context.save();
+  context.strokeStyle = '#111';
+  context.fillStyle = '#111';
+  context.lineWidth = Math.max(1, unit * .09);
+  context.font = '500 ' + font + 'px Arial, sans-serif';
+  context.textAlign = 'center';
+  context.textBaseline = 'bottom';
+  arrowLine(context, x, y - gap, x + width, y - gap, unit * .8);
+  context.fillText(label, x + width / 2, y - gap - unit * .3);
+  context.textBaseline = 'middle';
+  context.translate(x - gap - unit * .3, y + height / 2);
+  context.save();
+  context.rotate(-Math.PI / 2);
+  context.fillText(heightLabel, 0, 0);
+  context.restore();
+  context.translate(unit * .3, -height / 2);
+  arrowLine(context, 0, 0, 0, height, unit * .8);
+  context.restore();
+}
+
+export async function createDimensionPng(preview, { design, multiple }) {
+  const mockup = capturePreview(preview);
+  const cutout = activeCutout(design);
+  const art = mockup.artwork && await loadImage(mockup.artwork.source);
+  const round = design.shape === 'round' && !cutout;
+  const scales = multiple ? [.5, .75, 1] : [1];
+  const aspect = design.width / design.height;
+
+  const boardWidth = multiple ? 1800 : 1400;
+  const boardHeight = multiple ? 900 : 1000;
+  const unit = boardWidth / 80;
+  const maxHeight = boardHeight * (multiple ? .5 : .62);
+  const maxWidth = (boardWidth - unit * 12 * scales.length) / (multiple ? scales.reduce((sum, s) => sum + s, 0) : 1) * (multiple ? 1 : .72);
+  const fullHeight = Math.min(maxHeight, maxWidth / aspect);
+  const fullWidth = fullHeight * aspect;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = boardWidth;
+  canvas.height = boardHeight;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Canvas unavailable');
+  context.fillStyle = '#b1b1b5';
+  context.fillRect(0, 0, boardWidth, boardHeight);
+
+  const total = scales.reduce((sum, s) => sum + fullWidth * s, 0) + unit * 8 * (scales.length - 1);
+  let cursor = (boardWidth - total) / 2;
+  for (const scale of scales) {
+    const width = fullWidth * scale;
+    const height = fullHeight * scale;
+    const box = { x: cursor, y: (boardHeight - height) / 2 + unit * 2, width, height };
+    paintDimensioned(context, art, box, { width: design.width * scale, height: design.height * scale }, design, round, cutout, unit * (multiple ? .8 + scale * .3 : 1.3));
+    cursor += width + unit * 8;
+  }
+
+  return new Promise((resolve, reject) => canvas.toBlob(
+    blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png',
+  ));
+}

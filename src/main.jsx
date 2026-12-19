@@ -4,7 +4,7 @@ import {
   ArrowDownToLine, ArrowLeft, ArrowRight, Check, Circle, Columns2, FlipHorizontal2, ImagePlus, Layers, Maximize,
   Minus, Moon, Move, PanelRight, Plus, RectangleHorizontal, RotateCcw, Save, Shapes, Square, Sun, X,
 } from 'lucide-react';
-import { createMockupPng } from './mockup-export.js';
+import { createMockupPng, createDimensionPng } from './mockup-export.js';
 import { readDesignDraft, writeDesignDraft } from './design-draft.js';
 import { getLightboxPrice } from './pricing.js';
 import { scenes, getScene } from './scenes.js';
@@ -481,6 +481,7 @@ function formatDesignSize(design) {
 
 function MockupDialog({ dialog, preview, design, mode }) {
   const [comparison, setComparison] = useState(mode === 'compare');
+  const [layout, setLayout] = useState('scene');
   const night = mode !== 'day';
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -491,6 +492,12 @@ function MockupDialog({ dialog, preview, design, mode }) {
     setMessage('');
     setFailed(false);
     try {
+      if (layout !== 'scene') {
+        const drawing = await createDimensionPng(preview.current, { design, multiple: layout === 'sizes' });
+        downloadFile(drawing, 'signmakerz-lightbox-dimensions' + (layout === 'sizes' ? '-3-sizes' : '') + '.png');
+        setMessage('PNG ready.');
+        return;
+      }
       const png = await createMockupPng(preview.current, {
         design, night, comparison, sizeLabel: formatDesignSize(design),
         shapeLabel: typeLabel(design),
@@ -519,12 +526,20 @@ function MockupDialog({ dialog, preview, design, mode }) {
         <legend>Views to include</legend>
         <div className="mockup-options">
           <label>
-            <input type="radio" name="mockup-layout" checked={!comparison} onChange={() => { setComparison(false); setMessage(''); }} disabled={busy} />
+            <input type="radio" name="mockup-layout" checked={layout === 'scene' && !comparison} onChange={() => { setLayout('scene'); setComparison(false); setMessage(''); }} disabled={busy} />
             <span><strong>Single view</strong><small>{night ? 'Night' : 'Day'} preview</small></span>
           </label>
           <label>
-            <input type="radio" name="mockup-layout" checked={comparison} onChange={() => { setComparison(true); setMessage(''); }} disabled={busy} />
+            <input type="radio" name="mockup-layout" checked={layout === 'scene' && comparison} onChange={() => { setLayout('scene'); setComparison(true); setMessage(''); }} disabled={busy} />
             <span><strong>Day and night</strong><small>Both views side by side</small></span>
+          </label>
+          <label>
+            <input type="radio" name="mockup-layout" checked={layout === 'dimensions'} onChange={() => { setLayout('dimensions'); setMessage(''); }} disabled={busy} />
+            <span><strong>Dimension drawing</strong><small>Flat grey board with sizes in inches</small></span>
+          </label>
+          <label>
+            <input type="radio" name="mockup-layout" checked={layout === 'sizes'} onChange={() => { setLayout('sizes'); setMessage(''); }} disabled={busy} />
+            <span><strong>Dimension drawing, 3 sizes</strong><small>Small, medium and full size together</small></span>
           </label>
         </div>
       </fieldset>
