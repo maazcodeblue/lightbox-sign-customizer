@@ -10,7 +10,7 @@ import { getLightboxPrice } from './pricing.js';
 import { scenes, getScene } from './scenes.js';
 import { customShapeDimensions, presetDimensions, presetWidths, readCustomDimensions, readCustomWidth, validDimension } from './dimensions.js';
 import { activeCutout, traceLogo, tracedLogo } from './logo-shape.js';
-import { looksLikePhoto, cropImage } from './logo-crop.js';
+import { looksLikePhoto, cropImage, suggestBackdrop } from './logo-crop.js';
 import './styles.css';
 
 const lightboxTypes = [
@@ -51,7 +51,7 @@ const letteringFonts = [
 const steps = ['Build', 'Details'];
 const initialDesign = {
   type: 'standard', shape: 'rectangle', width: 24, height: 16, finish: 'black',
-  artwork: null, artworkName: '', artworkFit: 'contain', cutout: null, backCutout: null,
+  artwork: null, artworkName: '', artworkFit: 'contain', cutout: null, backCutout: null, faceBackdrop: 'auto', artBackdrop: 'light',
   backMode: 'same', backArtwork: null, backArtworkName: '',
   title: 'Daybreak', caption: 'COFFEE COMPANY', ink: '#442c1f', font: 'classic',
   kelvin: 6500, brightness: 100,
@@ -60,6 +60,9 @@ const initialDesign = {
 function Choice({ selected, children, className = '', ...props }) {
   return <button type="button" className={'choice ' + className} aria-pressed={selected} {...props}>{children}</button>;
 }
+
+// White or black face behind the artwork: chosen by the customer, or automatically from the logo's colours.
+const darkFace = design => (design.faceBackdrop === 'dark' || (design.faceBackdrop !== 'light' && design.artBackdrop === 'dark'));
 
 const isRound = design => design.type !== 'custom' && design.shape === 'round';
 
@@ -191,7 +194,7 @@ function PreviewPane({ design, night, zoom, scene, position, setPosition, label,
           <div className={'lightbox ' + (cutout ? 'custom' : design.shape) + (design.type === 'double' ? ' double' : '')}
             style={cutout ? { '--frame-mask': 'url(' + cutout.frame + ')', '--face-mask': 'url(' + cutout.face + ')' } : undefined}>
             {cutout && <span className="cutout-frame" />}
-            <div className="face"><SignArtwork design={design} facing={facing} /></div>
+            <div className={'face' + (darkFace(design) ? ' dark-face' : '')}><SignArtwork design={design} facing={facing} /></div>
           </div>
         </div>
       </div>
@@ -416,6 +419,12 @@ function LogoUpload({ design, update, trace }) {
     </label>
     {error && <p className="error" role="alert">{error}</p>}
     <TraceStatus trace={trace} />
+    {design.artwork && <div className="backdrop-choice" role="group" aria-label="Face background">
+      <span className="field-hint">Face background{design.faceBackdrop === 'auto' ? ' (auto: ' + (darkFace(design) ? 'black' : 'white') + ')' : ''}</span>
+      <div className="choice-row">
+        {[['auto', 'Auto'], ['light', 'White'], ['dark', 'Black']].map(([id, text]) => <Choice key={id} selected={design.faceBackdrop === id} onClick={() => update({ faceBackdrop: id })}>{text}</Choice>)}
+      </div>
+    </div>}
     {design.artwork && <button className="text-button remove" onClick={() => { cancel(); update({ artwork: null, artworkName: '', cutout: null }); }}>Remove {custom ? 'logo' : 'image'}</button>}
   </fieldset>;
 }
@@ -771,6 +780,17 @@ function App() {
     }).catch(() => { if (active) setTrace({ state: 'error', note: '' }); });
     return () => { active = false; };
   }, [design.artwork, design.cutout]);
+
+  // Pick a white or black face from the logo's colours (the customer can override it).
+  useEffect(() => {
+    const source = activeCutout(design)?.art || tracedLogo(design) || design.artwork;
+    if (!source) { setDesign(current => current.artBackdrop === 'light' ? current : { ...current, artBackdrop: 'light' }); return; }
+    let active = true;
+    suggestBackdrop(source).then(artBackdrop => {
+      if (active) setDesign(current => current.artBackdrop === artBackdrop ? current : { ...current, artBackdrop });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [design.artwork, design.cutout, design.type]);
 
   // The back face of a double-sided lightbox gets the same treatment.
   useEffect(() => {

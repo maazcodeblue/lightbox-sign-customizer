@@ -60,6 +60,7 @@ function capturePreview(preview) {
     photo: photo && { box: relativeBox(photo, bounds), source: photo.src },
     artwork: artwork && { box: relativeBox(artwork, bounds), source: artwork.src, traced: artwork.classList.contains('traced') },
     sun: sun && relativeBox(sun, bounds),
+    darkFace: face.classList.contains('dark-face'),
     rules: [...preview.querySelectorAll('.art-label span')].map(element => relativeBox(element, bounds)),
     lettering: lettering.flatMap(element => measureLettering(element, bounds, zoom)),
   };
@@ -158,7 +159,7 @@ function paintCutoutBody(context, mockup, design, finish, light, artwork, night,
   context.drawImage(frameCanvas, frame.x, frame.y, frame.width, frame.height);
 
   const [faceCanvas, faceContext] = layer();
-  faceContext.fillStyle = night ? acrylicColor(light.face, design.brightness / 100) : '#ded2ba';
+  faceContext.fillStyle = mockup.darkFace ? '#0c0c0f' : night ? acrylicColor(light.face, design.brightness / 100) : '#ded2ba';
   faceContext.fillRect(0, 0, w, h);
   if (artwork) faceContext.drawImage(artwork, 0, 0, w, h);
   const sheen = faceContext.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * .68);
@@ -220,7 +221,7 @@ function paintSign(context, mockup, design, finish, light, artwork, night, masks
   context.save();
   signPath(context, face, shape);
   context.clip();
-  context.fillStyle = night ? acrylicColor(light.face, brightness / 100) : '#ded2ba';
+  context.fillStyle = mockup.darkFace ? '#0c0c0f' : night ? acrylicColor(light.face, brightness / 100) : '#ded2ba';
   context.fillRect(face.x, face.y, face.width, face.height);
   if (artwork) {
     imageInBox(context, artwork, mockup.artwork.box, mockup.artwork.traced ? 'contain' : design.artworkFit);
@@ -375,7 +376,7 @@ function arrowLine(context, x1, y1, x2, y2, head) {
   context.stroke();
 }
 
-function paintDimensioned(context, art, box, size, design, round, cutout, unit) {
+function paintDimensioned(context, art, box, size, design, round, cutout, unit, dark) {
   const { x, y, width, height } = box;
   const label = Math.round(size.width * 10) / 10 + ' in';
   const heightLabel = Math.round(size.height * 10) / 10 + ' in';
@@ -390,7 +391,7 @@ function paintDimensioned(context, art, box, size, design, round, cutout, unit) 
   if (round) context.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, 2 * Math.PI);
   else context.roundRect(x, y, width, height, Math.min(width, height) * (design.shape === 'rectangle' ? .035 : .08));
   if (!cutout) {
-    context.fillStyle = '#fff';
+    context.fillStyle = dark ? '#0c0c0f' : '#fff';
     context.fill();
     context.shadowColor = 'transparent';
     context.clip();
@@ -451,7 +452,7 @@ export async function createDimensionPng(preview, { design, multiple }) {
     const width = fullWidth * scale;
     const height = fullHeight * scale;
     const box = { x: cursor, y: (boardHeight - height) / 2 + unit * 2, width, height };
-    paintDimensioned(context, art, box, { width: design.width * scale, height: design.height * scale }, design, round, cutout, unit * (multiple ? .8 + scale * .3 : 1.3));
+    paintDimensioned(context, art, box, { width: design.width * scale, height: design.height * scale }, design, round, cutout, unit * (multiple ? .8 + scale * .3 : 1.3), mockup.darkFace);
     cursor += width + unit * 8;
   }
 

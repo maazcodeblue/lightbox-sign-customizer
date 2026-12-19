@@ -62,3 +62,33 @@ export async function cropImage(source, box) {
   canvas.getContext('2d').drawImage(image, sx, sy, sw, sh, 0, 0, sw, sh);
   return canvas.toDataURL('image/png');
 }
+
+// Which face colour shows this artwork best? Logos with a lot of light or pale colour (yellows, light blues,
+// white lettering) vanish on a white face, so they get a black one, as the studio designers do.
+export async function suggestBackdrop(source) {
+  const image = await load(source);
+  const scale = Math.min(1, 160 / Math.max(image.naturalWidth, image.naturalHeight));
+  const width = Math.max(1, Math.round(image.naturalWidth * scale));
+  const height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(image, 0, 0, width, height);
+  const { data } = context.getImageData(0, 0, width, height);
+
+  const linear = value => { const v = value / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; };
+  let solid = 0;
+  let pale = 0;
+  let dim = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 128) continue;
+    solid++;
+    const luminance = .2126 * linear(data[i]) + .7152 * linear(data[i + 1]) + .0722 * linear(data[i + 2]);
+    if (luminance > .38) pale++;
+    else if (luminance < .08) dim++;
+  }
+  // An image that fills its whole frame brings its own background.
+  if (!solid || solid > width * height * .85) return 'light';
+  return pale / solid > .2 && pale > dim * 1.5 ? 'dark' : 'light';
+}
