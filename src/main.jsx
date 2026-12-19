@@ -10,6 +10,7 @@ import { getLightboxPrice } from './pricing.js';
 import { scenes, getScene } from './scenes.js';
 import { customShapeDimensions, presetDimensions, presetWidths, readCustomDimensions, readCustomWidth, validDimension } from './dimensions.js';
 import { activeCutout, traceLogo, tracedLogo } from './logo-shape.js';
+import { looksLikePhoto, cropImage } from './logo-crop.js';
 import './styles.css';
 
 const lightboxTypes = [
@@ -395,8 +396,18 @@ function TraceStatus({ trace }) {
 // Page 1: upload the logo. On a custom-shaped lightbox it is read and traced into the lightbox outline.
 function LogoUpload({ design, update, trace }) {
   const custom = design.type === 'custom';
-  const { error, upload, cancel } = useImageUpload(({ source, name }) => update({ artwork: source, artworkName: name, cutout: null }));
+  const [cropping, setCropping] = useState(null);
+  const { error, upload, cancel } = useImageUpload(async ({ source, name }) => {
+    // A storefront or other photo: let the customer pick out just the logo before it is read.
+    const photo = await looksLikePhoto(source).catch(() => false);
+    if (photo) setCropping({ source, name });
+    else update({ artwork: source, artworkName: name, cutout: null });
+  });
   return <fieldset>
+    {cropping && <LogoCropDialog source={cropping.source}
+      onCancel={() => setCropping(null)}
+      onUseWhole={() => { update({ artwork: cropping.source, artworkName: cropping.name, cutout: null }); setCropping(null); }}
+      onDone={cropped => { update({ artwork: cropped, artworkName: cropping.name.replace(/\.[^.]+$/, '') + ' (logo)', cutout: null }); setCropping(null); }} />}
     <legend>{custom ? 'Upload your logo' : 'Upload artwork'}</legend>
     <label className="upload">
       <ImagePlus size={20} />
@@ -407,6 +418,51 @@ function LogoUpload({ design, update, trace }) {
     <TraceStatus trace={trace} />
     {design.artwork && <button className="text-button remove" onClick={() => { cancel(); update({ artwork: null, artworkName: '', cutout: null }); }}>Remove {custom ? 'logo' : 'image'}</button>}
   </fieldset>;
+}
+
+// Shown for photos: drag a box around the logo and only that part is used.
+function LogoCropDialog({ source, onDone, onUseWhole, onCancel }) {
+  const dialog = useRef(null);
+  const frame = useRef(null);
+  const start = useRef(null);
+  const [box, setBox] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { dialog.current?.showModal(); }, []);
+
+  const point = event => {
+    const rect = frame.current.getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)), y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)) };
+  };
+  const down = event => { event.currentTarget.setPointerCapture(event.pointerId); start.current = point(event); setBox({ x: start.current.x, y: start.current.y, width: 0, height: 0 }); };
+  const move = event => {
+    if (!start.current) return;
+    const now = point(event);
+    setBox({ x: Math.min(start.current.x, now.x), y: Math.min(start.current.y, now.y), width: Math.abs(now.x - start.current.x), height: Math.abs(now.y - start.current.y) });
+  };
+  const up = () => { start.current = null; };
+  const ready = box && box.width > .02 && box.height > .02;
+
+  async function apply() {
+    setBusy(true);
+    try { onDone(await cropImage(source, box)); } finally { setBusy(false); }
+  }
+
+  return <dialog className="mockup-dialog crop-dialog" ref={dialog} aria-labelledby="crop-title" onCancel={onCancel} onClose={onCancel}>
+    <div className="review-content">
+      <h2 id="crop-title">Select your logo</h2>
+      <p className="control-description">This looks like a photo. Drag a box around just the logo and only that part will be used for the lightbox.</p>
+      <div className="crop-frame" ref={frame} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        <img src={source} alt="Uploaded photo" draggable={false} />
+        {box && <div className="crop-box" style={{ left: box.x * 100 + '%', top: box.y * 100 + '%', width: box.width * 100 + '%', height: box.height * 100 + '%' }} />}
+      </div>
+      <div className="crop-actions">
+        <button className="primary" onClick={apply} disabled={!ready || busy}>{busy ? 'Cropping...' : 'Use selected logo'}</button>
+        <button className="text-button" onClick={onUseWhole}>Use the whole image</button>
+        <button className="text-button" onClick={() => dialog.current.close()}>Cancel</button>
+      </div>
+    </div>
+  </dialog>;
 }
 
 function ArtworkControls({ design, update }) {
