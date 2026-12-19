@@ -33,7 +33,7 @@ const finishes = [
 const temperatures = [
   { kelvin: 2700, name: 'Warm', face: '#ffe1a1', glow: '250, 162, 68' },
   { kelvin: 4000, name: 'Neutral', face: '#fff4d9', glow: '255, 218, 155' },
-  { kelvin: 6500, name: 'Cool', face: '#ebf9ff', glow: '173, 211, 255' },
+  { kelvin: 6500, name: 'Bright white', face: '#ffffff', glow: '225, 240, 255' },
 ];
 
 const letteringFonts = [
@@ -53,7 +53,7 @@ const initialDesign = {
   artwork: null, artworkName: '', artworkFit: 'contain', cutout: null, backCutout: null,
   backMode: 'same', backArtwork: null, backArtworkName: '',
   title: 'Daybreak', caption: 'COFFEE COMPANY', ink: '#442c1f', font: 'classic',
-  kelvin: 2700, brightness: 85,
+  kelvin: 6500, brightness: 100,
 };
 
 function Choice({ selected, children, className = '', ...props }) {
