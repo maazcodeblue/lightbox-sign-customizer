@@ -107,16 +107,31 @@ function detectInk(data, width, height) {
   const total = width * height;
   const lum = luminance(data, total);
   const split = brightnessSplit(lum);
+
+  // Try dark ink and light ink; the logo is whichever covers more of the picture.
+  const candidates = [];
   for (const dark of [true, false]) {
     const threshold = dark ? split.dark : split.light;
     const fg = inkPieces(Uint8Array.from(lum, value => ((dark ? value < threshold : value > threshold) ? 1 : 0)), width, height);
-    if (!fg) continue;
-    // A little margin around the ink so its soft edges survive; the art is cut by brightness later.
-    const reach = distanceField(fg, width, height);
-    const region = Uint8Array.from(reach, d => (d <= 3 ? 1 : 0));
-    return { fg, mode: 'ink', ink: { dark, threshold, region } };
+    if (fg) candidates.push({ dark, threshold, fg, area: fg.reduce((sum, v) => sum + v, 0) });
   }
-  return null;
+  if (!candidates.length) return null;
+  candidates.sort((x, y) => y.area - x.area);
+  const { dark, threshold, fg } = candidates[0];
+
+  const reach = distanceField(fg, width, height);
+
+  // Light lettering usually sits on a dark panel with a dark outline of its own: keep that rim, with the original pixels.
+  let solid = false;
+  if (!dark) {
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < total; i++) if (reach[i] > 2 && reach[i] <= 8) { sum += lum[i]; count++; }
+    solid = count > 0 && sum / count < 110;
+  }
+  const margin = solid ? Math.max(6, Math.round(Math.max(width, height) * .012)) : 3;
+  const region = Uint8Array.from(reach, d => (d <= margin ? 1 : 0));
+  return { fg, mode: 'ink', ink: { dark, threshold, region, solid } };
 }
 
 // Distance (in pixels, chamfer 3-4 approximation) from every pixel to the nearest foreground pixel.
@@ -381,7 +396,7 @@ function keepInk(context, canvas, ink, { image, place, from, artScale }) {
   const { data } = image2;
   const low = ink.threshold * 0.75;
   const high = ink.threshold * 1.25;
-  for (let i = 0; i < data.length; i += 4) {
+  for (let i = 0; i < data.length && !ink.solid; i += 4) {
     const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
     const amount = ink.dark ? (high - lum) / (high - low) : (lum - low) / (high - low);
     data[i + 3] = Math.round(data[i + 3] * Math.min(1, Math.max(0, amount)));
