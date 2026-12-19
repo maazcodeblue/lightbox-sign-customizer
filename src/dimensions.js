@@ -19,13 +19,13 @@ export function readCustomDimensions(shape, draft) {
   return validDimensions(width, height) ? { width, height } : null;
 }
 
-// Custom-shaped signs are sized by their longest side; the other side follows the logo's proportions.
-export function customShapeDimensions(longest, ratio) {
-  const round = value => Math.round(value * 10) / 10;
-  return ratio >= 1 ? { width: longest, height: round(longest / ratio) } : { width: round(longest * ratio), height: longest };
+// Custom-shaped signs take their width from the customer; the height follows the logo's proportions.
+export function customShapeDimensions(width, ratio) {
+  return { width, height: Math.round(width / ratio * 10) / 10 };
 }
 
-export function readCustomLongest(draft, ratio) {
-  const longest = Number(draft.width);
-  return validDimension(longest) && ratio > 0 ? customShapeDimensions(longest, ratio) : null;
+export function readCustomWidth(draft, ratio) {
+  const width = Number(draft.width);
+  const dimensions = validDimension(width) && ratio > 0 ? customShapeDimensions(width, ratio) : null;
+  return dimensions && validDimensions(dimensions.width, dimensions.height) ? dimensions : null;
 }

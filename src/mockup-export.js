@@ -58,7 +58,7 @@ function capturePreview(preview) {
     width: bounds.width, height: bounds.height, face: faceBox,
     frame: relativeBox(preview.querySelector('.lightbox'), bounds),
     photo: photo && { box: relativeBox(photo, bounds), source: photo.src },
-    artwork: artwork && { box: relativeBox(artwork, bounds), source: artwork.src },
+    artwork: artwork && { box: relativeBox(artwork, bounds), source: artwork.src, traced: artwork.classList.contains('traced') },
     sun: sun && relativeBox(sun, bounds),
     rules: [...preview.querySelectorAll('.art-label span')].map(element => relativeBox(element, bounds)),
     lettering: lettering.flatMap(element => measureLettering(element, bounds, zoom)),
@@ -223,7 +223,7 @@ function paintSign(context, mockup, design, finish, light, artwork, night, masks
   context.fillStyle = night ? acrylicColor(light.face, brightness / 100) : '#ded2ba';
   context.fillRect(face.x, face.y, face.width, face.height);
   if (artwork) {
-    imageInBox(context, artwork, mockup.artwork.box, design.artworkFit);
+    imageInBox(context, artwork, mockup.artwork.box, mockup.artwork.traced ? 'contain' : design.artworkFit);
   } else {
     context.fillStyle = design.ink;
     context.save();

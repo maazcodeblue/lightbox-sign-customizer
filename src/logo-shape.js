@@ -264,8 +264,22 @@ function finish(data, source, faceMask, frameMask, outW, outH, mode, faceMargin,
     return out;
   };
 
+  // Tight crop of just the logo (background removed) for standard and double-sided faces.
+  let lx0 = outW, ly0 = outH, lx1 = -1, ly1 = -1;
+  for (let y = 0; y < outH; y++) for (let x = 0; x < outW; x++) {
+    if (art[(y * outW + x) * 4 + 3] < 12) continue;
+    lx0 = Math.min(lx0, x); lx1 = Math.max(lx1, x); ly0 = Math.min(ly0, y); ly1 = Math.max(ly1, y);
+  }
+  const logoBox = { x: lx0, y: ly0, width: lx1 - lx0 + 1, height: ly1 - ly0 + 1 };
+  const logo = new Uint8ClampedArray(logoBox.width * logoBox.height * 4);
+  for (let y = 0; y < logoBox.height; y++) {
+    const from = ((y + logoBox.y) * outW + logoBox.x) * 4;
+    logo.set(art.subarray(from, from + logoBox.width * 4), y * logoBox.width * 4);
+  }
+
   return {
     mode, width: box.width, height: box.height,
+    logo, logoWidth: logoBox.width, logoHeight: logoBox.height,
     art: crop(art, 4), face: crop(face, 1), frame: crop(frame, 1),
     // Share of the bounding box covered by the lightbox, used for pricing.
     fill: Math.min(1, frameArea / 255 / (box.width * box.height)),
@@ -311,15 +325,24 @@ export async function traceLogo(source) {
   const artCanvas = canvasFor(result.width, result.height);
   artCanvas.getContext('2d').putImageData(new ImageData(result.art, result.width, result.height), 0, 0);
 
+  const logoCanvas = canvasFor(result.logoWidth, result.logoHeight);
+  logoCanvas.getContext('2d').putImageData(new ImageData(result.logo, result.logoWidth, result.logoHeight), 0, 0);
+
   return {
     source,
     mode: result.mode,
+    logo: logoCanvas.toDataURL('image/png'),
     ratio: result.width / result.height,
     fill: Number(result.fill.toFixed(3)),
     art: artCanvas.toDataURL('image/png'),
     face: maskToDataUrl(result.face, result.width, result.height),
     frame: maskToDataUrl(result.frame, result.width, result.height),
   };
+}
+
+// A traced logo (background removed) for the artwork, whatever the lightbox type. Photos with no clear outline are left as-is.
+export function tracedLogo(design, source = design.artwork, cutout = design.cutout) {
+  return source && cutout?.source === source && cutout.mode !== 'rectangle' ? cutout.logo : null;
 }
 
 // The traced cutout only applies while it still matches the artwork on the design.

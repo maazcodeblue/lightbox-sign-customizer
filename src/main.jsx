@@ -8,8 +8,8 @@ import { createMockupPng } from './mockup-export.js';
 import { readDesignDraft, writeDesignDraft } from './design-draft.js';
 import { getLightboxPrice } from './pricing.js';
 import { scenes, getScene } from './scenes.js';
-import { customShapeDimensions, presetDimensions, presetWidths, readCustomDimensions, readCustomLongest, validDimension } from './dimensions.js';
-import { activeCutout, traceLogo } from './logo-shape.js';
+import { customShapeDimensions, presetDimensions, presetWidths, readCustomDimensions, readCustomWidth, validDimension } from './dimensions.js';
+import { activeCutout, traceLogo, tracedLogo } from './logo-shape.js';
 import './styles.css';
 
 const lightboxTypes = [
@@ -50,7 +50,7 @@ const letteringFonts = [
 const steps = ['Build', 'Details'];
 const initialDesign = {
   type: 'standard', shape: 'rectangle', width: 24, height: 16, finish: 'black',
-  artwork: null, artworkName: '', artworkFit: 'contain', cutout: null,
+  artwork: null, artworkName: '', artworkFit: 'contain', cutout: null, backCutout: null,
   backMode: 'same', backArtwork: null, backArtworkName: '',
   title: 'Daybreak', caption: 'COFFEE COMPANY', ink: '#442c1f', font: 'classic',
   kelvin: 2700, brightness: 85,
@@ -68,21 +68,23 @@ function typeLabel(design) {
   return design.type === 'double' ? 'Double sided / ' + shape : shape;
 }
 
-// Longest-side presets work for every type; custom signs derive the short side from the logo.
-function sizeFor(design, longest) {
-  if (design.type !== 'custom') return presetDimensions(design.shape, longest);
+// Standard and double sided use preset widths; custom signs take the typed width and derive the height from the logo.
+function sizeFor(design, width) {
+  if (design.type !== 'custom') return presetDimensions(design.shape, width);
   const cutout = activeCutout(design);
-  return cutout ? customShapeDimensions(longest, cutout.ratio) : presetDimensions('rectangle', longest);
+  return cutout ? customShapeDimensions(width, cutout.ratio) : presetDimensions('rectangle', width);
 }
 
 function readSizeDraft(design, draft) {
-  return design.type === 'custom' ? readCustomLongest(draft, design.width / design.height) : readCustomDimensions(design.shape, draft);
+  return design.type === 'custom' ? readCustomWidth(draft, design.width / design.height) : readCustomDimensions(design.shape, draft);
 }
 
 function SignArtwork({ design, facing = 'front' }) {
   const cutout = activeCutout(design);
   const back = design.type === 'double' && facing === 'back' && design.backMode === 'custom' && design.backArtwork;
   if (cutout) return <img className="uploaded-art cutout-art" src={cutout.art} alt="Logo cut to shape" />;
+  const logo = back ? tracedLogo(design, design.backArtwork, design.backCutout) : tracedLogo(design);
+  if (logo) return <img className="uploaded-art traced" src={logo} alt={back ? 'Back side logo' : 'Logo printed on the lightbox'} />;
   if (back || design.artwork) {
     return <img className={'uploaded-art ' + design.artworkFit} src={back || design.artwork} alt={back ? 'Back side artwork' : 'Uploaded sign artwork'} />;
   }
@@ -247,7 +249,7 @@ function dimensionDraft({ width, height }) {
 
 function CustomSizeFields({ shape, draft, onChange, invalid }) {
   const linked = shape === 'square';
-  const fields = shape === 'round' ? [['width', 'Diameter']] : shape === 'custom' ? [['width', 'Longest side']] : [['width', 'Width'], ['height', 'Height']];
+  const fields = shape === 'round' ? [['width', 'Diameter']] : shape === 'custom' ? [['width', 'Width']] : [['width', 'Width'], ['height', 'Height']];
   const description = invalid ? 'custom-size-error' : linked ? 'linked-dimensions' : undefined;
   return <>
     <div className="dimension-fields">
@@ -295,20 +297,12 @@ function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize, t
   function changeType(type) {
     if (type === design.type) return;
     const next = { ...design, type };
-    const dimensions = type === 'custom' ? sizeFor(next, longest)
-      : design.type === 'custom' ? presetDimensions(design.shape, longest)
+    const dimensions = type === 'custom' ? sizeFor(next, design.width)
+      : design.type === 'custom' ? presetDimensions(design.shape, design.width)
       : { width: design.width, height: design.height };
-    if (sizeDraft) setSizeDraft(type === 'custom' ? { width: String(longest) } : dimensionDraft(dimensions));
+    if (type === 'custom') setSizeDraft({ width: String(design.width) });
+    else if (design.type === 'custom') setSizeDraft(presetWidths.includes(design.width) ? null : dimensionDraft(dimensions));
     update({ type, ...dimensions });
-  }
-
-  function changeShape(shape) {
-    if (shape === design.shape) return;
-    const dimensions = sizeDraft
-      ? { width: design.width, height: design.width }
-      : presetDimensions(shape, design.width);
-    if (sizeDraft) setSizeDraft(dimensionDraft(dimensions));
-    update({ shape, ...dimensions });
   }
 
   function selectPreset(size) {
@@ -333,16 +327,12 @@ function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize, t
       </div>
     </fieldset>
     <LogoUpload design={design} update={update} trace={trace} />
-    {!custom && <fieldset>
-      <legend>Shape</legend>
-      <div className="shape-options">
-        {shapes.map(({ id, name, icon: Icon }) => <Choice key={id} selected={design.shape === id} onClick={() => changeShape(id)}>
-          <Icon size={23} strokeWidth={1.5} /> {name}
-        </Choice>)}
-      </div>
-    </fieldset>}
-    <fieldset>
-      <legend>{custom ? 'Longest side' : 'Size'} <span className="unit-label">INCHES</span></legend>
+    {custom ? <fieldset>
+      <legend>Size <span className="unit-label">INCHES</span></legend>
+      <CustomSizeFields shape="custom" draft={sizeDraft ?? { width: String(design.width) }} onChange={changeDimension} invalid={invalidSize} />
+      <p className="field-hint">{invalidSize ? '' : 'Height follows your logo: ' + design.height + '\u2033 (' + formatDesignSize(design) + ').'}</p>
+    </fieldset> : <fieldset>
+      <legend>Size <span className="unit-label">INCHES</span></legend>
       <div className="size-options size-selector">
         {presetWidths.map(size => <Choice key={size} selected={!sizeDraft && longest === size} onClick={() => selectPreset(size)}>
           {size}{'\u2033'}
@@ -350,9 +340,9 @@ function BuildControls({ design, update, sizeDraft, setSizeDraft, invalidSize, t
         <Choice selected={Boolean(sizeDraft)} onClick={() => { if (!sizeDraft) setSizeDraft(dimensionDraft(design)); }}>Custom</Choice>
       </div>
       {sizeDraft
-        ? <CustomSizeFields shape={custom ? 'custom' : design.shape} draft={sizeDraft} onChange={changeDimension} invalid={invalidSize} />
+        ? <CustomSizeFields shape={design.shape} draft={sizeDraft} onChange={changeDimension} invalid={invalidSize} />
         : <p className="field-hint">{isRound(design) ? 'Measured across the diameter.' : formatDesignSize(design)}</p>}
-    </fieldset>
+    </fieldset>}
   </>;
 }
 
@@ -414,14 +404,14 @@ function LogoUpload({ design, update, trace }) {
       <input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload} />
     </label>
     {error && <p className="error" role="alert">{error}</p>}
-    {custom && <TraceStatus trace={trace} />}
+    <TraceStatus trace={trace} />
     {design.artwork && <button className="text-button remove" onClick={() => { cancel(); update({ artwork: null, artworkName: '', cutout: null }); }}>Remove {custom ? 'logo' : 'image'}</button>}
   </fieldset>;
 }
 
 function ArtworkControls({ design, update }) {
   const custom = design.type === 'custom';
-  const back = useImageUpload(({ source, name }) => update({ backArtwork: source, backArtworkName: name, backMode: 'custom' }));
+  const back = useImageUpload(({ source, name }) => update({ backArtwork: source, backArtworkName: name, backMode: 'custom', backCutout: null }));
 
   return <>
     {design.type === 'double' && <fieldset>
@@ -439,7 +429,7 @@ function ArtworkControls({ design, update }) {
         {back.error && <p className="error" role="alert">{back.error}</p>}
       </>}
     </fieldset>}
-    {design.artwork && !custom && <fieldset>
+    {design.artwork && !custom && !tracedLogo(design) && <fieldset>
       <legend>Image fit</legend>
       <div className="size-options">
         <Choice selected={design.artworkFit === 'contain'} onClick={() => update({ artworkFit: 'contain' })}>Fit</Choice>
@@ -454,7 +444,7 @@ function ArtworkControls({ design, update }) {
       </fieldset>
       <LetteringStyle design={design} update={update} />
     </>}
-    {design.artwork && design.type !== 'double' && <p className="field-hint">{custom ? 'Your logo sets the shape of the lightbox.' : 'Your artwork is ready. Review your design when you are happy.'}</p>}
+    {design.artwork && design.type !== 'double' && <p className="field-hint">{custom ? 'Your logo sets the shape of the lightbox.' : 'Your logo is printed on the lightbox face. Review your design when you are happy.'}</p>}
   </>;
 }
 
@@ -692,23 +682,41 @@ function App() {
 
   // Read the uploaded logo and trace its outline whenever a custom-shaped lightbox has a new logo.
   useEffect(() => {
-    if (design.type !== 'custom' || !design.artwork || design.cutout?.source === design.artwork) return;
+    if (!design.artwork || design.cutout?.source === design.artwork) return;
     let active = true;
     setTrace({ state: 'working', note: '' });
     traceLogo(design.artwork).then(cutout => {
       if (!active) return;
       const current = latest.current;
       if (current.artwork !== cutout.source) return;
-      const longest = Math.max(current.width, current.height);
-      setDesign(({ ...rest }) => ({ ...rest, cutout, ...customShapeDimensions(longest, cutout.ratio) }));
-      setSizeDraft(draft => draft && { width: String(longest) });
+      // Only a custom-shaped lightbox takes its proportions from the logo; the width stays what the customer chose.
+      const resize = current.type === 'custom' ? customShapeDimensions(current.width, cutout.ratio) : {};
+      setDesign(latestDesign => ({ ...latestDesign, cutout, ...resize }));
+      if (current.type === 'custom') setSizeDraft(draft => draft && { width: String(current.width) });
       setTrace({
         state: 'done',
-        note: cutout.mode === 'rectangle' ? 'No clear outline found, so the lightbox is a rounded rectangle. For a true cut-out, use a PNG with a transparent background.' : '',
+        note: cutout.mode === 'rectangle' ? 'No clear outline found, so the image is shown as uploaded. For a true cut-out, use a PNG with a transparent background.' : '',
       });
     }).catch(() => { if (active) setTrace({ state: 'error', note: '' }); });
     return () => { active = false; };
-  }, [design.type, design.artwork, design.cutout]);
+  }, [design.artwork, design.cutout]);
+
+  // The back face of a double-sided lightbox gets the same treatment.
+  useEffect(() => {
+    if (!design.backArtwork || design.backCutout?.source === design.backArtwork) return;
+    let active = true;
+    traceLogo(design.backArtwork).then(backCutout => {
+      if (active && latest.current.backArtwork === backCutout.source) setDesign(current => ({ ...current, backCutout }));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [design.backArtwork, design.backCutout]);
+
+  // Switching to custom after the logo was already traced: size the sign to the logo's proportions.
+  useEffect(() => {
+    const cutout = activeCutout(design);
+    if (!cutout || Math.abs(design.width / design.height - cutout.ratio) < 0.01) return;
+    setDesign(current => ({ ...current, ...customShapeDimensions(current.width, cutout.ratio) }));
+  }, [design.type, design.cutout]);
 
   useEffect(() => {
     let active = true;
@@ -841,7 +849,7 @@ function App() {
           </div>
           <div className="control-body">
             <h2 id="panel-title" ref={panelHeading} tabIndex={-1}>{['Build your lightbox', 'Finishing touches'][step]}</h2>
-            <p className="control-description">{[design.type === 'custom' ? 'Choose a type and size, then upload your logo. We cut the lightbox to its outline.' : 'Choose a type, shape and size, and upload your logo.',
+            <p className="control-description">{[design.type === 'custom' ? 'Choose a type and size, then upload your logo. We cut the lightbox to its outline.' : 'Choose a type and size, and upload your logo.',
               'Edit the lettering, image fit and back face.'][step]}</p>
             {step === 0 && <BuildControls design={design} update={update} sizeDraft={sizeDraft} setSizeDraft={setSizeDraft} invalidSize={invalidSize} trace={trace} />}
             {step === 1 && <ArtworkControls key={resetKey} design={design} update={update} />}
