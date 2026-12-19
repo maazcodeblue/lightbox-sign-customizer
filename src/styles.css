@@ -464,3 +464,6 @@ dialog::backdrop { background: #1e1714bd; }
 .face.dark-face::after { background: radial-gradient(ellipse, #ffffff10, transparent 62%, #00000030 100%); }
 .backdrop-choice { margin-top: 12px; }
 .backdrop-choice .choice-row { display: flex; gap: 8px; margin-top: 6px; }
+
+.bg-credit { margin: 8px 0 0; font-size: 11px; opacity: .7; }
+.bg-credit a { color: inherit; text-decoration: underline; }

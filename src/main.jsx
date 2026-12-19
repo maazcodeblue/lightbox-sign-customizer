@@ -696,6 +696,7 @@ function BackgroundPicker({ scene, custom, onStudio, onPreset, onCustom }) {
         <small>{custom ? 'Your photo' : 'Custom'}</small>
       </button>
     </div>
+    {scene?.credit && <p className="bg-credit">Photo: <a href={scene.credit.url} target="_blank" rel="noreferrer">{scene.credit.title}</a> by {scene.credit.author}, {scene.credit.license}</p>}
   </section>;
 }
 
