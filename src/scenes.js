@@ -5,6 +5,8 @@ export const scenes = [
   { id: 'storefront', name: 'Storefront', ratio: 1344 / 756, position: { x: 50, y: 30 }, zoom: 30 },
   // Hangs from the iron bracket: chain lengths (% of sign height) follow the slope of the rod.
   { id: 'hanging', name: 'Hanging sign', ratio: 1344 / 756, position: { x: 38, y: 32.6 }, zoom: 33, hang: { left: 15, right: 26 } },
+  // A pole-mounted pylon sign against the evening sky, the way the studio mocks up lightboxes for roadside businesses.
+  { id: 'pole-sign', name: 'Pole sign', ratio: 1344 / 756, position: { x: 50, y: 37 }, zoom: 30 },
 ];
 
 // Returns the scene in the same shape the preview already uses for a customer photo.
