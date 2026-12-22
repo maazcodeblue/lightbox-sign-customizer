@@ -994,3 +994,10 @@ function App() {
 }
 
 createRoot(document.getElementById('root')).render(<App />);
+
+// When embedded in another page (the SignMakerz store), tell it how tall we are so it can size the frame without a second scrollbar.
+if (window.parent !== window) {
+  const reportHeight = () => window.parent.postMessage({ type: 'lightbox-customizer-height', height: document.body.offsetHeight }, '*');
+  new ResizeObserver(reportHeight).observe(document.body);
+  reportHeight();
+}
